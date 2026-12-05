@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.17.10
+# LSV.ai — Studio Viral v3.18.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints).
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2242,6 +2242,43 @@ d'e-mails à jour).
 `github.io`, `canonical` + `og:url` de l'accueil sur le domaine public)
 et `tests/contact.test.mjs` (canonical Contact) ·
 **totaux : interface 471 · suite 1404.**
+
+---
+
+### 2.39 LSV Motion Studio — Sprint 1 : audit et architecture - v3.18.0
+
+**Objectif du module** : nouveau moteur professionnel de vidéos animées
+SVG (scénario IA → scènes vectorielles → personnages → animation → voix /
+dialogues / sous-titres → musique → **export MP4**), en complément sans
+remplacement de l'existant.
+
+**Sprint 1 (livrables documentaires, aucun code applicatif touché)** :
+
+- **Rapport d'audit** (`docs/motion-studio/01-audit.md`) : stack complète,
+  services réutilisables (`AgnesProvider`, `ScenarioService`, `QuotaService`,
+  passerelle + quotas), systèmes vidéo existants (génération IA, montage
+  `studio/` avec export `MediaRecorder` déjà validé), écarts (pas de GSAP,
+  pas de TTS, pas de moteur SVG/sous-titres), points d'intégration sûrs.
+- **Architecture** (`02-architecture.md`) : sous-application **`motion/`**
+  autonome (patron `studio/`), arborescence des 6 familles de modules
+  (`core`, `svg`, `anim`, `audio`, `render`, `storage`, `ui`), schéma des
+  flux, stratégie d'export **alignée sur le Studio** (canvas →
+  `captureStream` → `MediaRecorder`, MP4 sinon WebM, pas de FFmpeg.wasm —
+  Pages sans COOP/COEP), unique ajout au frontend : lien sidebar
+  `.nav-ext` (neutre pour `nonreg` qui retire `.nav-ext`).
+- **Modèles & contrats** (`03-modeles.md`) : `MotionProject`, `Character`,
+  `MotionScene`, `Layer`, `AudioTrack`, `SubtitleCue` ; schéma **strict** du
+  Directeur IA (JSON validé/normalisé, jamais de texte libre) réutilisant
+  l'appel chat existant (quota `chat`, compte connecté) ; abstraction
+  `VoiceService` (durées **mesurées**, jamais estimées).
+- **Tests & risques** (`04-tests-risques.md`) : 7ᵉ suite `motion.test.js`
+  (patron jsdom/`check()`), 9 critères de validation finaux mappés sur
+  preuves auto + manuelles, 10 risques (fournisseur TTS, export temps
+  réel, perf SVG→canvas, GSAP/jsdom, quota chat, sync audio…) avec
+  mitigations, limites assumées (pas de labiale réaliste en v1).
+
+**Vérifié** : `npm test` **1404/1404** (aucune modification de code
+applicatif) · encodage conforme.
 
 ---
 
