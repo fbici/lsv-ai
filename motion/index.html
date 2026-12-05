@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LSV Motion Studio — vidéos animées SVG</title>
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
+    <link rel="stylesheet" href="./motion.css">
+</head>
+<body>
+    <header class="mo-topbar">
+        <a class="mo-back" href="../" title="Retour à LSV.ai">
+            <span class="ms">arrow_back</span>
+        </a>
+        <div class="mo-brand">
+            <span class="ms mo-brand-icon">animation</span>
+            <div>
+                <div class="mo-brand-title">LSV Motion Studio</div>
+                <div class="mo-brand-sub">Idée → scénario → scènes SVG animées → vidéo</div>
+            </div>
+        </div>
+        <div class="mo-topbar-right">
+            <span class="mo-badge">Sprint 2 · moteur SVG</span>
+        </div>
+    </header>
+
+    <main class="mo-layout">
+        <!-- ── Colonne création ─────────────────────────────────────── -->
+        <section class="mo-panel mo-panel-left">
+            <div class="mo-card">
+                <div class="mo-card-title"><span class="ms">lightbulb</span> Ton idée</div>
+                <textarea id="mo-idea" rows="4"
+                    placeholder="Ex : Crée une vidéo animée racontant l'histoire d'un jeune entrepreneur béninois qui décide de lancer sa première entreprise malgré les difficultés."></textarea>
+                <div class="mo-field-row">
+                    <label class="mo-field">
+                        <span>Format</span>
+                        <select id="mo-format">
+                            <option value="9:16" selected>9:16 (Vertical)</option>
+                            <option value="16:9">16:9 (Paysage)</option>
+                            <option value="1:1">1:1 (Carré)</option>
+                        </select>
+                    </label>
+                    <label class="mo-field">
+                        <span>Narration</span>
+                        <select id="mo-narration">
+                            <option value="dialogue" selected>Dialogues</option>
+                            <option value="narrator">Voix off</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="mo-field-row">
+                    <label class="mo-field">
+                        <span>Style</span>
+                        <select id="mo-style">
+                            <option value="flat" selected>Plat</option>
+                            <option value="line">Lignes</option>
+                            <option value="clay">Argile</option>
+                            <option value="comic">Bande dessinée</option>
+                            <option value="paper">Papier</option>
+                        </select>
+                    </label>
+                    <label class="mo-field">
+                        <span>Animation</span>
+                        <select id="mo-animation">
+                            <option value="doux" selected>Doux</option>
+                            <option value="dynamique">Dynamique</option>
+                            <option value="cinematique">Cinématique</option>
+                        </select>
+                    </label>
+                </div>
+                <button type="button" class="mo-btn mo-btn-primary" id="mo-generate">
+                    <span class="ms">auto_awesome</span> Générer le plan (IA)
+                </button>
+                <button type="button" class="mo-btn mo-btn-ghost" id="mo-demo">
+                    <span class="ms">science</span> Charger le plan de démonstration
+                </button>
+                <div class="mo-hint" id="mo-hint">
+                    La génération IA nécessite un compte connecté (passerelle LSV,
+                    quota chat). Le plan de démonstration fonctionne hors ligne.
+                </div>
+            </div>
+
+            <div class="mo-card mo-card-hidden" id="mo-plan-card">
+                <div class="mo-card-title"><span class="ms">assignment</span> Plan de production</div>
+                <div class="mo-plan-title" id="mo-plan-title"></div>
+                <div class="mo-plan-logline" id="mo-plan-logline"></div>
+                <div class="mo-chars" id="mo-chars"></div>
+                <div class="mo-plan-meta" id="mo-plan-meta"></div>
+            </div>
+        </section>
+
+        <!-- ── Scène ────────────────────────────────────────────────── -->
+        <section class="mo-panel mo-panel-stage">
+            <div class="mo-stage" id="mo-stage">
+                <div class="mo-stage-empty" id="mo-stage-empty">
+                    <span class="ms">theater_comedy</span>
+                    <p>Charge un plan pour afficher une scène SVG.</p>
+                </div>
+            </div>
+            <div class="mo-stage-bar">
+                <span class="mo-stage-label" id="mo-stage-label">Aucune scène</span>
+                <span class="mo-stage-dims" id="mo-stage-dims"></span>
+            </div>
+        </section>
+
+        <!-- ── Scènes ───────────────────────────────────────────────── -->
+        <section class="mo-panel mo-panel-right">
+            <div class="mo-card">
+                <div class="mo-card-title"><span class="ms">view_timeline</span> Scènes
+                    <span class="mo-count" id="mo-scene-count">0</span>
+                </div>
+                <div class="mo-scene-list" id="mo-scene-list">
+                    <div class="mo-empty">Aucune scène pour l'instant.</div>
+                </div>
+            </div>
+            <div class="mo-card">
+                <div class="mo-card-title"><span class="ms">error_outline</span> Journal</div>
+                <div class="mo-log" id="mo-log"><div class="mo-empty">Rien à signaler.</div></div>
+            </div>
+        </section>
+    </main>
+
+    <script src="../shared/config.js"></script>
+    <script src="./core/schema.js"></script>
+    <script src="./core/director.js"></script>
+    <script src="./svg/engine.js"></script>
+    <script src="./svg/components.js"></script>
+    <script src="./svg/characters.js"></script>
+    <script src="./svg/decorators.js"></script>
+    <script src="./main.js"></script>
+</body>
+</html>

@@ -1065,7 +1065,7 @@ async function load(html, url) {
        fonts.gstatic.com (29 octobre 2026). Toute icône NOUVELLE doit être
        ajoutée à cette liste après vérification. */
     const MS_LIGATURES = [
-        '360', 'account_circle', 'account_tree', 'add', 'alt_route', 'apartment', 'arrow_forward',
+        '360', 'account_circle', 'account_tree', 'add', 'alt_route', 'animation', 'apartment', 'arrow_forward',
         'aspect_ratio', 'attach_file', 'auto_awesome', 'auto_fix_high', 'auto_stories', 'bolt', 'brush',
         'burst_mode', 'category', 'check_circle', 'checkroom', 'close', 'cloud_upload', 'collections',
         'content_copy', 'crop', 'crop_square', 'dashboard', 'data_usage', 'delete', 'delete_forever',

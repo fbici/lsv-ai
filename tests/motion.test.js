@@ -1,0 +1,452 @@
+/* Tests LSV Motion Studio (Sprint 2) — schéma, Directeur IA, moteur SVG,
+   personnages, décors, composants, intégration sidebar + page motion/.
+   Convention : check(label, cond, extra) — aucun réseau, fixtures JSON. */
+const fs = require('fs');
+const path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+
+const PROJECT = path.resolve(__dirname, '..');
+const MOTION_DIR = path.join(PROJECT, 'motion');
+const MOTION_HTML = path.join(MOTION_DIR, 'index.html');
+
+/* ── Harness (patron studio.test.js) ─────────────────────────────────────── */
+function prepare(html) {
+    return html.replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, '')
+        .replace(/<link[^>]*Material\+Symbols[^>]*>/g, '')
+        .replace(/<link rel="stylesheet"[^>]*>/g, '')
+        .replace(/<link rel="icon"[^>]*>/g, '')
+        .replace(/<link rel="apple-touch-icon"[^>]*>/g, '')
+        .replace(/<link rel="preconnect"[^>]*>/g, '')
+        .replace(/<script src="\.\.\/([^"]+)"[^>]*><\/script>/g, (m, rel) => {
+            const p = path.join(PROJECT, rel);
+            return fs.existsSync(p) ? '<script>' + fs.readFileSync(p, 'utf8') + '</script>' : '';
+        })
+        .replace(/<script src="\.\/([^"]+)"[^>]*><\/script>/g, (m, rel) => {
+            const p = path.join(MOTION_DIR, rel);
+            return fs.existsSync(p) ? '<script>' + fs.readFileSync(p, 'utf8') + '</script>' : '';
+        });
+}
+
+async function load(html, url) {
+    const vc = new VirtualConsole();
+    const errors = [];
+    vc.on('jsdomError', e => { if (!/Not implemented/.test(e.message)) errors.push('jsdomError: ' + e.message); });
+    vc.on('error', (...a) => errors.push('console.error: ' + a.join(' ')));
+    vc.on('warn', () => {});
+    const dom = new JSDOM(html, {
+        url: url || 'https://lsv.test/motion/',
+        runScripts: 'dangerously',
+        pretendToBeVisual: true,
+        virtualConsole: vc
+    });
+    await new Promise(r => { if (dom.window.document.readyState === 'complete') return r(); dom.window.addEventListener('load', r); setTimeout(r, 4000); });
+    await new Promise(r => setTimeout(r, 250));
+    return { dom, errors };
+}
+
+const results = [];
+function check(label, cond, extra) {
+    results.push({ label, ok: !!cond });
+    console.log((cond ? '  OK   ' : '  FAIL ') + label + (extra !== undefined ? '  [' + extra + ']' : ''));
+}
+
+/* Plan de démonstration minimal pour les tests unitaires (hors page). */
+function fixtureRaw() {
+    return {
+        title: 'Plan test',
+        logline: 'Une ligne.',
+        characters: [
+            { name: 'Kofi', description: 'test', palette: { skin: '#8d5524', hair: '#111111', primary: '#0d9488', secondary: '#0f172a' }, outfit: { type: 'casual', colors: { shirt: '#0d9488', pants: '#0f172a' } }, voiceGender: 'male' },
+            { name: 'Awa', description: 'test', palette: { skin: '#c68642', hair: '#222222', primary: '#7c3aed', secondary: '#1e1b4b' }, outfit: { type: 'casual', colors: { shirt: '#a78bfa', pants: '#1e1b4b' } }, voiceGender: 'female' }
+        ],
+        scenes: [
+            {
+                title: 'Scène 1', durationHint: 6,
+                background: { decor: 'city-day', params: {} },
+                narration: 'Bonjour le monde.',
+                dialogue: [{ character: 'Kofi', text: 'Je commence.', expression: 'determination', gesture: 'point' }],
+                direction: 'rue',
+                elements: [
+                    { kind: 'character', key: 'Kofi', x: 0.5, y: 0.8, scale: 1 },
+                    { kind: 'object', key: 'phone', x: 0.7, y: 0.6, scale: 1 },
+                    { kind: 'shape', key: 'star', x: 0.3, y: 0.3, scale: 1 }
+                ],
+                animation: [], sound: [],
+                transition: { in: 'fade', out: 'fade' }
+            },
+            {
+                title: 'Scène 2', durationHint: 5,
+                background: { decor: 'abstract', params: {} },
+                narration: 'Fin.',
+                dialogue: [],
+                direction: 'abstract',
+                elements: [{ kind: 'object', key: 'money', x: 0.5, y: 0.5, scale: 1 }],
+                animation: [], sound: [],
+                transition: { in: 'zoom', out: 'fade' }
+            }
+        ]
+    };
+}
+
+/* ── Suite ──────────────────────────────────────────────────────────────── */
+(async () => {
+    /* jsdom local pour appeler les modules comme le ferait le navigateur. */
+    const src = fs.readFileSync(MOTION_HTML, 'utf8');
+    const page = await load(prepare(src));
+    const w = page.dom.window;
+    const M = w.LSVMotion;
+
+    console.log('\n=== 1. INTÉGRATION LSV.ai ===');
+    const appHtml = fs.readFileSync(path.join(PROJECT, 'index.html'), 'utf8');
+    check('lien « Motion Studio » présent dans la sidebar', /href="\.\/motion\/"/.test(appHtml));
+    check('le lien est une balise <a> (pas un onglet)', /<a[^>]*href="\.\/motion\/"/.test(appHtml));
+    check('le lien porte la classe nav-ext', /class="nav-item nav-ext"[^>]*href="\.\/motion\/"/.test(appHtml));
+    check('charge la config partagée', /<script src="\.\.\/shared\/config\.js">/.test(src));
+    check('scripts motion dans l\'ordre déclaré',
+        src.indexOf('./core/schema.js') < src.indexOf('./core/director.js') &&
+        src.indexOf('./core/director.js') < src.indexOf('./svg/engine.js') &&
+        src.indexOf('./svg/engine.js') < src.indexOf('./svg/components.js') &&
+        src.indexOf('./svg/components.js') < src.indexOf('./svg/characters.js') &&
+        src.indexOf('./svg/characters.js') < src.indexOf('./svg/decorators.js') &&
+        src.indexOf('./svg/decorators.js') < src.indexOf('./main.js'));
+    const motionFiles = [];
+    (function walk(d) {
+        fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+            const p = path.join(d, e.name);
+            if (e.isDirectory()) walk(p);
+            else motionFiles.push(p);
+        });
+    })(MOTION_DIR);
+    check('aucun secret dans motion/', !motionFiles.some(f =>
+        /sk-[a-zA-Z0-9]{10,}|eyJhbGciOi|Bearer [a-zA-Z0-9]{10,}/.test(fs.readFileSync(f, 'utf8'))));
+    check('zéro erreur au chargement de la page motion/', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    console.log('\n=== 2. SCHÉMA ===');
+    const Sch = M.Schema;
+    check('constantes présentes', Sch.FORMATS['9:16'] && Sch.EXPRESSIONS.length === 7 &&
+        Sch.DECORS.length === 8 && Sch.GESTURES.length === 8);
+    check('limites conformes au contrat', Sch.LIMITS.SCENES_MAX === 40 &&
+        Sch.LIMITS.SCENE_MIN === 2 && Sch.LIMITS.SCENE_MAX === 30 &&
+        Sch.LIMITS.DIALOGUE_MAX === 500);
+
+    const planOk = M.Director.normalize(fixtureRaw(), null);
+    const v1 = Sch.validatePlan(planOk);
+    check('plan valide après normalisation', v1.ok, v1.errors.join(' | '));
+    check('direction résolution 9:16 par défaut', planOk.direction.resolution.w === 1080 &&
+        planOk.direction.resolution.h === 1920);
+    check('ids générés', /^mo_prj_/.test(planOk.id) && planOk.scenes.every(s => /^mo_scn_/.test(s.id)));
+
+    const vNoScene = Sch.validatePlan(Object.assign({}, planOk, { scenes: [] }));
+    check('plan sans scène refusé', !vNoScene.ok && vNoScene.errors.some(e => /aucune scène/.test(e)));
+
+    const longScene = JSON.parse(JSON.stringify(planOk));
+    longScene.scenes[0].duration = 99;
+    const vDur = Sch.validatePlan(longScene);
+    check('durée hors limites refusée', !vDur.ok && vDur.errors.some(e => /durée/.test(e)));
+
+    const dup = JSON.parse(JSON.stringify(planOk));
+    dup.scenes[1].id = dup.scenes[0].id;
+    check('id de scène dupliqué refusé', !Sch.validatePlan(dup).ok);
+
+    const badChar = JSON.parse(JSON.stringify(planOk));
+    badChar.scenes[0].dialogue[0].characterId = 'mo_chr_999';
+    check('réplique vers personnage inconnu refusée', !Sch.validatePlan(badChar).ok);
+
+    const badDecor = JSON.parse(JSON.stringify(planOk));
+    badDecor.scenes[0].background.decor = 'montagne-inconnue';
+    check('décor inconnu refusé', !Sch.validatePlan(badDecor).ok);
+
+    const badExpr = JSON.parse(JSON.stringify(planOk));
+    badExpr.scenes[0].dialogue[0].expression = 'heureux';
+    check('expression hors enum refusée', !Sch.validatePlan(badExpr).ok);
+
+    const emptyText = JSON.parse(JSON.stringify(planOk));
+    emptyText.scenes[0].layers = [{ id: 'l1', type: 'text', transform: {} }];
+    check('couche texte sans contenu refusée', !Sch.validatePlan(emptyText).ok);
+
+    check('totalDuration = somme des scènes',
+        Math.abs(Sch.totalDuration(planOk) - 11) < 0.001, Sch.totalDuration(planOk));
+
+    console.log('\n=== 3. DIRECTEUR IA (normalisation, sans réseau) ===');
+    const Dir = M.Director;
+    const fenced = '```json\n' + JSON.stringify(fixtureRaw()) + '\n```';
+    const parsed = Dir.extractJson(fenced);
+    check('extraction JSON depuis un bloc markdown', parsed && parsed.title === 'Plan test');
+    check('extraction JSON accolade manquante',
+        Dir.extractJson('{"title":"x","scenes":[{"title":"s"}]') != null);
+
+    const norm = Dir.normalize(fixtureRaw(), { format: '16:9', narration: 'narrator' });
+    check('direction appliquée (16:9 + voix off)',
+        norm.direction.format === '16:9' && norm.direction.narration === 'narrator' &&
+        norm.direction.resolution.w === 1920);
+
+    const messy = {
+        title: 'X'.repeat(300),
+        characters: [
+            { name: 'Kofi' },                       /* sans palette → replis */
+            { name: 'Kofi' },                       /* doublon de nom → ids distincts */
+            { name: '  ' },                          /* sans nom → écarté */
+            null
+        ],
+        scenes: [
+            {
+                title: 'S', durationHint: 999,       /* tronqué à SCENE_MAX */
+                background: { decor: 'plage-inconnue' }, /* → abstract */
+                dialogue: [{ character: 'Inconnu', text: 'Y', expression: 'zorglub', gesture: 'danser' }],
+                elements: [{ kind: 'object', key: 'phone' }]
+            },
+            null, { title: '' }
+        ]
+    };
+    const norm2 = Dir.normalize(messy, null);
+    check('titre tronqué à la limite', norm2.name.length === Sch.LIMITS.TITLE_MAX);
+    check('personnages sans nom écartés, ids uniques', norm2.characters.length === 2 &&
+        norm2.characters[0].id !== norm2.characters[1].id);
+    check('personnages sans palette → couleurs de repli', /^#/.test(norm2.characters[0].palette.skin));
+    check('décor inconnu → abstract', norm2.scenes[0].background.decor === 'abstract');
+    check('durationHint tronqué à 30 s', norm2.scenes[0].duration === 30);
+    check('réplique sans personnage → characterId null, expression ramenée',
+        norm2.scenes[0].dialogue[0].characterId === null &&
+        norm2.scenes[0].dialogue[0].expression === 'determination' &&
+        norm2.scenes[0].dialogue[0].gesture === 'idle');
+    check('scène vide écartée (1 scène sur 3)', norm2.scenes.length === 1);
+
+    let threw = null;
+    try { Dir.normalize({ title: 'vide' }, null); } catch (e) { threw = e; }
+    check('plan sans scène → exception explicite', threw && /Aucune scène/.test(threw.message));
+
+    let threw2 = null;
+    try { Dir.normalize(null, null); } catch (e) { threw2 = e; }
+    check('réponse nulle → exception « illisible »', threw2 && /illisible/.test(threw2.message));
+
+    w.localStorage.removeItem('lsv4_account');
+    const genNoSession = await Dir.generate('une idée suffisamment longue pour passer', null)
+        .then(() => null).catch(e => e);
+    check('generate sans compte → erreur « Connexion requise »',
+        genNoSession && /Connexion requise/.test(genNoSession.message), genNoSession && genNoSession.message);
+
+    let shortErr = null;
+    w.localStorage.setItem('lsv4_account', JSON.stringify({ access_token: 'jwt-test' }));
+    await Dir.generate('court', null).catch(e => { shortErr = e; });
+    w.localStorage.removeItem('lsv4_account');
+    check('generate idée trop courte → erreur avant tout appel',
+        shortErr && /8 caractères/.test(shortErr.message), shortErr && shortErr.message);
+
+    console.log('\n=== 4. DEPUIS UN SCÉNARIO EXISTANT ===');
+    const scen = {
+        title: 'Scénario test',
+        logline: 'Un libraire.',
+        scenes: [
+            { title: 'Découverte', description: 'Le libraire ouvre le livre magique.', prompt: 'librairie, lumière' },
+            { title: 'Suite', description: 'Il montre le livre à son ami.', prompt: 'ami, étonnement' }
+        ]
+    };
+    const fromScen = Dir.fromScenario(scen, { format: '1:1' });
+    const vFs = Sch.validatePlan(fromScen);
+    check('fromScenario → plan valide', vFs.ok, vFs.errors.join(' | '));
+    check('fromScenario : 2 scènes, format 1:1, décor abstract',
+        fromScen.scenes.length === 2 && fromScen.direction.format === '1:1' &&
+        fromScen.scenes[0].background.decor === 'abstract');
+    check('fromScenario : narration = description de scène',
+        fromScen.scenes[0].narration === 'Le libraire ouvre le livre magique.');
+    let fsErr = null;
+    try { Dir.fromScenario({ title: 'x', scenes: [] }, null); } catch (e) { fsErr = e; }
+    check('fromScenario vide → exception', fsErr && /Scénario vide/.test(fsErr.message));
+
+    console.log('\n=== 5. MOTEUR SVG ===');
+    const Eng = M.SVGEngine;
+    Eng.buildLayers(planOk);
+    const svg1 = Eng.renderScene(planOk, 0);
+    check('renderScene renvoie un SVG', svg1 && svg1.namespaceURI === Eng.NS);
+    check('viewBox = résolution du projet', svg1.getAttribute('viewBox') === '0 0 1080 1920',
+        svg1.getAttribute('viewBox'));
+    check('aria-label = titre de scène', svg1.getAttribute('aria-label') === 'Scène 1');
+    check('classe lsv-motion-scene', svg1.classList.contains('lsv-motion-scene'));
+    check('décor de fond présent', !!svg1.querySelector('[data-decor]'));
+    check('couches du plan présentes (3)', svg1.querySelectorAll('[data-layer]').length >= 3,
+        svg1.querySelectorAll('[data-layer]').length);
+
+    const ids = Array.from(svg1.querySelectorAll('[id]')).map(n => n.id);
+    check('ids uniques dans le SVG', new Set(ids).size === ids.length, ids.length + ' ids');
+
+    const kofiLayer = svg1.querySelector('[data-character]');
+    check('personnage rendu avec data-character', !!kofiLayer &&
+        kofiLayer.getAttribute('data-character') === planOk.characters[0].id);
+    check('personnage : expression et pose exposées',
+        kofiLayer && kofiLayer.getAttribute('data-expression') === 'determination' &&
+        kofiLayer.getAttribute('data-pose') === 'point');
+
+    const phone = svg1.querySelector('[data-comp="phone"]');
+    check('objet phone rendu via composant', !!phone);
+
+    const star = svg1.querySelector('[data-comp="star"]');
+    check('forme star rendue', !!star);
+
+    /* Couches : visibilité, zIndex, transform. */
+    const withHidden = JSON.parse(JSON.stringify(planOk));
+    Eng.buildLayers(withHidden);
+    withHidden.scenes[0].layers[0].visible = false;
+    const svgH = Eng.renderScene(withHidden, 0);
+    check('couche invisible → display:none',
+        svgH.querySelector('[data-layer="' + withHidden.scenes[0].layers[0].id + '"]')
+            .getAttribute('display') === 'none');
+
+    const reordered = JSON.parse(JSON.stringify(planOk));
+    Eng.buildLayers(reordered);
+    reordered.scenes[0].layers.forEach((l, i) => { l.zIndex = 100 - i * 10; });
+    const svgZ = Eng.renderScene(reordered, 0);
+    const layerEls = Array.from(svgZ.querySelectorAll('[data-layer]'))
+        .filter(n => n.getAttribute('data-layer') !== 'background');
+    const zVals = layerEls.map(n => {
+        const id = n.getAttribute('data-layer');
+        return reordered.scenes[0].layers.find(l => l.id === id).zIndex;
+    });
+    check('couches triées par zIndex croissant',
+        zVals.every((v, i) => i === 0 || zVals[i - 1] <= v), zVals.join(','));
+
+    const moved = JSON.parse(JSON.stringify(planOk));
+    Eng.buildLayers(moved);
+    moved.scenes[0].layers[0].transform.x = 123;
+    moved.scenes[0].layers[0].transform.y = 456;
+    const svgT = Eng.renderScene(moved, 0);
+    check('transform de couche appliquée (translate 123,456)',
+        /translate\(123,456\)/.test(svgT.querySelector('[data-layer="' +
+            moved.scenes[0].layers[0].id + '"]').getAttribute('transform')));
+
+    const txt = JSON.parse(JSON.stringify(planOk));
+    Eng.buildLayers(txt);
+    txt.scenes[0].layers.push({
+        id: 'txt1', type: 'text', visible: true, zIndex: 99,
+        transform: { x: 540, y: 300, scale: 1, rotation: 0, opacity: 1, anchor: 'center' },
+        text: { content: 'Bonjour !', fontSize: 80, align: 'middle' },
+        style: { fill: '#ffffff' }, size: { w: 600, h: 100 }
+    });
+    const svgTxt = Eng.renderScene(txt, 0);
+    const textNode = svgTxt.querySelector('text');
+    check('couche texte rendue avec son contenu',
+        !!textNode && textNode.textContent === 'Bonjour !');
+
+    const missing = JSON.parse(JSON.stringify(planOk));
+    Eng.buildLayers(missing);
+    missing.scenes[0].layers[0].refId = 'mo_chr_404';
+    const svgMiss = Eng.renderScene(missing, 0);
+    check('personnage absent → silhouette de repli visible',
+        !!svgMiss.querySelector('[data-comp="generic"]'));
+
+    check('buildLayers : dialogues → couches personnages',
+        planOk.scenes[0].layers.some(l => l.type === 'character' && l.refId === 'mo_chr_1'));
+    check('buildLayers idempotent (2e appel sans écrasement)',
+        (() => {
+            const before = planOk.scenes[0].layers.length;
+            Eng.buildLayers(planOk);
+            return planOk.scenes[0].layers.length === before;
+        })());
+
+    let sceneErr = null;
+    try { Eng.renderScene(planOk, 42); } catch (e) { sceneErr = e; }
+    check('scène inconnue → exception explicite', sceneErr && /introuvable/.test(sceneErr.message));
+
+    console.log('\n=== 6. PERSONNAGES ===');
+    const Ch = M.Characters;
+    const kofi = planOk.characters[0];
+    const gA = Ch.render(kofi, null);
+    const gB = Ch.render(kofi, { expression: 'joy', pose: 'walk' });
+    check('rendu stable : mêmes couleurs deux fois',
+        gA.outerHTML === Ch.render(kofi, null).outerHTML);
+    check('couleurs du modèle appliquées (peau, tenue)',
+        gA.outerHTML.indexOf('#8d5524') >= 0 && gA.outerHTML.indexOf('#0d9488') >= 0);
+    check('expression différente → visage différent',
+        gA.getAttribute('data-expression') === 'determination' &&
+        gB.getAttribute('data-expression') === 'joy' &&
+        gA.querySelector('[data-face]').outerHTML !== gB.querySelector('[data-face]').outerHTML);
+    check('pose walk appliquée (data-pose)', gB.getAttribute('data-pose') === 'walk');
+    check('pose inconnue → ramenée à idle',
+        Ch.render(kofi, { pose: 'danser' }).getAttribute('data-pose') === 'idle');
+    check('pose inconnue ramenée à idle (membres identiques)',
+        Ch.limbPose('danser').legL === Ch.limbPose('idle').legL);
+    check('expressions enum toutes rendables',
+        Sch.EXPRESSIONS.every(e => !!Ch.render(kofi, { expression: e }).querySelector('[data-face="' + e + '"]')));
+    check('coiffure stable pour un même id (hash)',
+        Ch.hairStyleFor('mo_chr_1') === Ch.hairStyleFor('mo_chr_1'));
+    check('personnages différents → coiffures possibles différentes (fonction totale)',
+        [0, 1, 2, 3].indexOf(Ch.hairStyleFor('mo_chr_2')) >= 0);
+    const gAwa = Ch.render(planOk.characters[1], null);
+    check('Awa : palette distincte de Kofi',
+        gAwa.outerHTML.indexOf('#a78bfa') >= 0 && gAwa.outerHTML.indexOf('#c68642') >= 0 &&
+        gAwa.outerHTML.indexOf('#8d5524') < 0);
+
+    console.log('\n=== 7. DÉCORS ===');
+    const Dec = M.Decorators;
+    check('8 décors du contrat', Dec.keys().length === 8 &&
+        Sch.DECORS.every(d => Dec.keys().indexOf(d) >= 0));
+    Sch.DECORS.forEach(d => {
+        const node = Dec.render(d, {}, 1080, 1920, 'uid-test');
+        const kids = node.querySelectorAll('*').length;
+        check('décor ' + d + ' non vide (' + kids + ' nœuds)', kids >= 6);
+    });
+    const d1 = Dec.render('city-day', {}, 1080, 1920, 'scene-a');
+    const d2 = Dec.render('city-day', {}, 1080, 1920, 'scene-b');
+    check('ids de dégradés préfixés par uid (pas de collision)',
+        d1.querySelector('[id]').id !== d2.querySelector('[id]').id &&
+        d1.querySelector('[id]').id.indexOf('scene-a') === 0);
+    check('décor inconnu → repli abstract',
+        Dec.render('plage', {}, 1080, 1920, 'u').getAttribute('data-decor') === 'abstract');
+
+    console.log('\n=== 8. COMPOSANTS ===');
+    const Comp = M.Components;
+    ['phone', 'laptop', 'cup', 'book', 'bulb', 'clock', 'chair', 'table', 'box',
+        'bag', 'car', 'door', 'sign', 'plant', 'money', 'ball',
+        'building-shop', 'building-tall', 'rect-soft', 'circle', 'star', 'arrow'
+    ].forEach(k => check('composant connu : ' + k, Comp.has(k)));
+    const unknown = Comp.render({ svgKey: 'teleporteur', name: 'inconnu' });
+    check('clé inconnue → repli generic avec libellé',
+        unknown.getAttribute('data-comp') === 'generic' &&
+        unknown.textContent.indexOf('inconnu') >= 0);
+    check('tailles naturelles positives',
+        Comp.sizeOf('phone').w > 0 && Comp.sizeOf('unknown-key').h > 0);
+    check('fallback lisible', Comp.fallback('x').querySelector('text').textContent === 'x');
+
+    console.log('\n=== 9. PAGE MOTION (rendu réel) ===');
+    check('la page affiche le plan de démonstration',
+        !!w.document.querySelector('#mo-stage svg.lsv-motion-scene'));
+    check('titre du plan visible', w.document.getElementById('mo-plan-title').textContent.length > 0);
+    check('3 scènes listées', w.document.querySelectorAll('.mo-scene-item').length === 3,
+        w.document.querySelectorAll('.mo-scene-item').length);
+    check('personnages en chips', w.document.querySelectorAll('.mo-char-chip').length === 2);
+    check('compteur de scènes à jour', w.document.getElementById('mo-scene-count').textContent === '3');
+    check('scène active = scène 1', w.document.querySelector('.mo-scene-item.active') &&
+        w.document.querySelector('.mo-scene-item.active').getAttribute('data-scene-index') === '0');
+    check('barre de scène renseignée', /Scène 1/.test(w.document.getElementById('mo-stage-label').textContent));
+    check('journal : moteur prêt', /Moteur SVG prêt/.test(w.document.getElementById('mo-log').textContent));
+    check('journal : plan chargé (ok)', !!w.document.querySelector('.mo-log-line.ok'));
+
+    /* Clic scène 2 → changement de rendu */
+    const btn2 = w.document.querySelector('.mo-scene-item[data-scene-index="1"]');
+    btn2.dispatchEvent(new w.Event('click', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 50));
+    check('clic scène 2 → SVG de la scène 2 rendu',
+        w.document.querySelector('#mo-stage svg').getAttribute('data-scene') === 'mo_scn_2');
+    check('scène 2 : décor market',
+        !!w.document.querySelector('#mo-stage svg [data-decor="market"]'));
+    check('active basculée sur scène 2',
+        w.document.querySelector('.mo-scene-item.active').getAttribute('data-scene-index') === '1');
+
+    /* Bouton démonstration recharge proprement */
+    w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 50));
+    check('recharge démonstration → scène 1 de nouveau',
+        w.document.querySelector('#mo-stage svg').getAttribute('data-scene') === 'mo_scn_1');
+
+    check('toujours zéro erreur console sur la page', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ── Bilan ── */
+    const fails = results.filter(r => !r.ok);
+    console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +
+        ' OK, ' + fails.length + ' ÉCHEC(S)');
+    if (fails.length) {
+        fails.forEach(f => console.log('  FAIL ' + f.label + '  [' + f.extra + ']'));
+        process.exitCode = 1;
+    }
+})();

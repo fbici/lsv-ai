@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.18.0
+# LSV.ai — Studio Viral v3.19.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints).
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2282,6 +2282,65 @@ applicatif) · encodage conforme.
 
 ---
 
+### 2.40 LSV Motion Studio — Sprint 2 : générateur de scènes SVG - v3.19.0
+
+**Objectif du sprint** : premier code applicatif du Motion Studio — un
+générateur complet de scènes SVG à partir d'une idée, sans animation (Sprint
+3) ni interface avancée (Sprint 4).
+
+**Ce qui a été construit** :
+
+- **`motion/core/schema.js`** — le modèle `MotionProject` : constantes
+  (formats 16:9/9:16/1:1, 7 expressions, 8 gestes, 8 décors, transitions,
+  30 FPS, limites de longueur), `validatePlan` (erreurs listées, plan
+  rejeté proprement), `sceneDuration` / `totalDuration`, `uid`.
+- **`motion/core/director.js`** — le Directeur IA : prompt strict pour un
+  **seul** objet JSON (jamais de texte libre), `extractJson` réparable
+  (blocs markdown + équilibrage des accolades manquantes), `normalize`
+  (replis, troncatures, enums, ids `mo_chr_`/`mo_scn_`), `generate`
+  (session requise → « Connexion requise », idée ≥ 8 caractères, passerelle
+  `/v1/chat/completions` avec quota `chat`, échec → `HTTP <status>`),
+  `fromScenario` (réutilise un scénario existant), `sessionToken`.
+- **`motion/svg/engine.js`** — le moteur de rendu : `renderScene` (viewBox,
+  décor de fond, tri `zIndex` stable, ids `g-<scène>-<couche>`,
+  `display:none` pour les couches masquées, repli visible en cas d'erreur),
+  `renderLayer` (personnages **pieds à l'origine** — pas de décalage), la
+  réplique pilote l'expression et le geste du personnage qui parle,
+  `layerFromElement`, `buildLayers` (éléments IA + dialogues → couches,
+  idempotent).
+- **`motion/svg/components.js`** — 23 composants vectoriels (rect arrondi,
+  étoile, flèche, téléphone, ordinateur, tasse, livre, ampoule, horloge,
+  chaise, table, boîte, sac, voiture, porte, enseigne, plante, argent,
+  balle, commerces, immeubles, générique), chaque nœud porte `data-comp`.
+- **`motion/svg/characters.js`** — personnages SVG : géométrie pieds
+  exactement à `y=0`, 7 expressions du visage, 8 poses (membres), coiffure
+  stable déterministe (4 styles), palettes par personnage, pose/expression
+  inconnues **ramenées aux valeurs par défaut**.
+- **`motion/svg/decorators.js`** — 8 décors sans aléatoire (city-day,
+  market, abstract…) ; ids de dégradés préfixés par l'id de scène.
+- **`motion/index.html` + `motion/motion.css` + `motion/main.js`** — la
+  sous-application autonome (patron `studio/`) : idée → sélecteurs
+  (format, narration, style, animation) → bouton **Générer** → scène SVG,
+  liste des scènes, journal ; plan de démonstration 3 scènes / 2
+  personnages chargé au démarrage ; namespace `window.LSVMotion`.
+- **Lien sidebar** `index.html` — « Motion » (`.nav-ext`, badge NEW) sous
+  « Montage » : neutre pour `nonreg` qui retire `.nav-ext`.
+- **`tests/motion.test.js`** — **7ᵉ suite** (117 assertions) : intégration
+  de la page réelle en jsdom (démo rendue, clic scène 2, recharge),
+  schéma (`validatePlan`), directeur (extraction/normalisation/génération
+  sans réseau), `fromScenario`, moteur SVG (ordre des couches, ids uniques,
+  masquage, repli personnage absent), personnages (expressions, poses,
+  palettes), décors, composants.
+
+**Limites assumées** : pas encore d'animation (Sprint 3), pas de voix ni
+sous-titres (Sprint 5), pas d'export (Sprint 6), le Directeur IA exige un
+compte connecté (quota `chat`).
+
+**Vérifié** : `npm test` **1521/1521** (7 suites : 78 + 471 + 304 + 179 +
+218 + 154 + 117) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -2661,7 +2720,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1404 assertions, 6 suites
+npm test                      # 1521 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -2737,7 +2796,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1404 assertions (6 suites, hors ORIG=… voir plus bas)
+npm test        # 1521 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
