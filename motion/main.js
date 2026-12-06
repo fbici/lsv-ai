@@ -1,10 +1,10 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   LSV Motion Studio — amorçage (Sprint 2 : plan → scènes SVG)
+   LSV Motion Studio — amorçage (Sprint 3 : plan → scènes SVG → lecture)
    ───────────────────────────────────────────────────────────────────────────
    Charge un plan (IA via passerelle, ou démonstration hors ligne), le
-   normalise/valide, construit les couches des scènes et les rend dans la
-   zone de prévisualisation. Les scènes sont indépendantes et modifiables
-   (modèle exposé : window.LSVMotion.App).
+   normalise/valide, construit les couches des scènes, les rend en emplacements
+   empilés et pilote la lecture (timeline, transitions, gestes, transport).
+   Modèle exposé : window.LSVMotion.App.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
     const M = (window.LSVMotion = window.LSVMotion || {});
@@ -92,7 +92,7 @@
         ]
     };
 
-    const state = { plan: null, sceneIndex: 0 };
+    const state = { plan: null, sceneIndex: 0, tl: null, slots: [], scrubbing: false };
 
     /* ── Journal ────────────────────────────────────────────────────────── */
     function log(msg, kind) {
@@ -133,14 +133,110 @@
             return false;
         }
         M.SVGEngine.buildLayers(plan);
+        if (state.tl) state.tl.destroy();
         state.plan = plan;
         state.sceneIndex = 0;
+        state.slots = buildSlots(plan);
+        state.tl = M.Timeline.create(plan);
+        wireTimeline(state.tl);
+        syncTransport();
         renderPlanCard(plan);
         renderSceneList(plan);
-        renderScene(0);
+        renderScene(0, { instant: true });
         log('Plan « ' + plan.name + ' » chargé (' + plan.scenes.length +
             ' scènes, ' + plan.characters.length + ' personnages) — ' + sourceLabel, 'ok');
         return true;
+    }
+
+    /* Rend TOUTES les scènes en emplacements empilés (une seule visible). */
+    function buildSlots(plan) {
+        const stage = document.getElementById('mo-stage');
+        const empty = document.getElementById('mo-stage-empty');
+        if (empty) empty.classList.add('hidden');
+        stage.innerHTML = '';
+        const slots = [];
+        plan.scenes.forEach((s, i) => {
+            const slot = document.createElement('div');
+            slot.className = 'mo-scene-slot';
+            slot.setAttribute('data-scene-slot', String(i));
+            try {
+                slot.appendChild(M.SVGEngine.renderScene(plan, i));
+            } catch (e) {
+                const bad = document.createElement('div');
+                bad.className = 'mo-empty';
+                bad.textContent = 'Scène ' + (i + 1) + ' illisible.';
+                slot.appendChild(bad);
+            }
+            stage.appendChild(slot);
+            slots.push(slot);
+        });
+        return slots;
+    }
+
+    /* Affiche un emplacement de scène (transition à l'entrée, gestes). */
+    function showSlot(index, opts) {
+        const plan = state.plan;
+        if (!plan || !state.slots.length) return;
+        const i = Math.max(0, Math.min(index, state.slots.length - 1));
+        const force = !!(opts && opts.force);
+        if (!force && i === state.sceneIndex && state.slots[i] &&
+            state.slots[i].classList.contains('active')) return;
+        const prev = state.sceneIndex;
+        const prevSlot = state.slots[prev];
+        const nextSlot = state.slots[i];
+        const instantMode = !!(opts && opts.instant) || prev === i || !window.gsap;
+
+        /* Sortie de l'ancienne scène (classe .leaving : reste affichée le
+           temps du tween, sans compter comme scène active). */
+        if (prevSlot && prevSlot !== nextSlot && !instantMode) {
+            const outName = (plan.scenes[prev].transition && plan.scenes[prev].transition.out) || 'cut';
+            const leaving = prevSlot;
+            leaving.classList.remove('active');
+            leaving.classList.add('leaving');
+            M.Gestures.killScene(leaving);
+            const tw = M.Transitions.apply(outName, leaving, 'out', {
+                onComplete: () => {
+                    leaving.classList.remove('leaving');
+                    leaving.style.opacity = '';
+                    leaving.style.transform = '';
+                }
+            });
+            if (!tw) {
+                leaving.classList.remove('leaving');
+                leaving.style.opacity = '';
+                leaving.style.transform = '';
+            }
+        } else if (prevSlot && prevSlot !== nextSlot) {
+            prevSlot.classList.remove('active', 'leaving');
+            prevSlot.style.opacity = '';
+            prevSlot.style.transform = '';
+            M.Gestures.killScene(prevSlot);
+        }
+
+        state.sceneIndex = i;
+        nextSlot.classList.add('active');
+        nextSlot.classList.remove('leaving');
+
+        const scene = plan.scenes[i];
+        if (!instantMode) {
+            const inName = (scene.transition && scene.transition.in) || 'cut';
+            M.Transitions.apply(inName, nextSlot, 'in');
+            M.Gestures.killScene(nextSlot);
+            M.Gestures.playScene(nextSlot.querySelector('svg'), scene);
+        }
+
+        /* Liste + barre de scène */
+        document.querySelectorAll('.mo-scene-item').forEach(el => {
+            el.classList.toggle('active', Number(el.getAttribute('data-scene-index')) === i);
+        });
+        const label = document.getElementById('mo-stage-label');
+        if (label) label.textContent = 'Scène ' + (i + 1) + ' · ' + scene.title;
+        const dims = document.getElementById('mo-stage-dims');
+        if (dims) {
+            const size = M.SVGEngine.frame(plan);
+            dims.textContent = size.w + '×' + size.h + ' · ' + scene.background.decor +
+                ' · ' + scene.layers.length + ' couche' + (scene.layers.length > 1 ? 's' : '');
+        }
     }
 
     function renderPlanCard(plan) {
@@ -203,33 +299,86 @@
             btn.appendChild(num);
             btn.appendChild(body);
             btn.addEventListener('click', () => {
-                state.sceneIndex = i;
-                renderSceneList(state.plan);
-                renderScene(i);
+                const tl = state.tl;
+                if (tl) {
+                    const seg = tl.segments[i];
+                    if (seg) tl.seek(seg.start);
+                }
+                showSlot(i, { force: true });
             });
             list.appendChild(btn);
         });
     }
 
-    function renderScene(index) {
-        const stage = document.getElementById('mo-stage');
-        const empty = document.getElementById('mo-stage-empty');
+    function renderScene(index, opts) {
         if (!state.plan) return;
         try {
-            const svg = M.SVGEngine.renderScene(state.plan, index);
-            if (empty) empty.classList.add('hidden');
-            stage.innerHTML = '';
-            stage.appendChild(svg);
-            const s = state.plan.scenes[index];
-            document.getElementById('mo-stage-label').textContent =
-                'Scène ' + (index + 1) + ' · ' + s.title;
-            const size = M.SVGEngine.frame(state.plan);
-            document.getElementById('mo-stage-dims').textContent =
-                size.w + '×' + size.h + ' · ' + s.background.decor +
-                ' · ' + s.layers.length + ' couche' + (s.layers.length > 1 ? 's' : '');
+            if (!state.slots.length) state.slots = buildSlots(state.plan);
+            showSlot(index, opts);
         } catch (e) {
             setError(e);
         }
+    }
+
+    /* ── Transport & timeline (Sprint 3) ────────────────────────────────── */
+    function syncTransport() {
+        const tl = state.tl;
+        const seek = document.getElementById('mo-seek');
+        const time = document.getElementById('mo-time');
+        if (!tl) return;
+        if (seek) {
+            seek.max = String(tl.duration);
+            if (!state.scrubbing) seek.value = String(tl.time);
+        }
+        if (time) {
+            time.textContent = M.Timeline.formatTime(tl.time) + ' / ' +
+                M.Timeline.formatTime(tl.duration);
+        }
+        const icon = document.getElementById('mo-play-icon');
+        if (icon) icon.textContent = tl.playing ? 'pause' : 'play_circle';
+    }
+
+    function wireTimeline(tl) {
+        tl.on('tick', () => {
+            syncTransport();
+            const idx = tl.sceneAt(tl.time);
+            if (idx >= 0 && idx !== state.sceneIndex) showSlot(idx);
+        });
+        tl.on('state', () => syncTransport());
+        tl.on('end', () => syncTransport());
+    }
+
+    function wireTransport() {
+        const play = document.getElementById('mo-play');
+        const stop = document.getElementById('mo-stop');
+        const seek = document.getElementById('mo-seek');
+        const loop = document.getElementById('mo-loop');
+        if (play) play.addEventListener('click', () => {
+            if (!state.tl) return;
+            state.tl.toggle();
+            syncTransport();
+        });
+        if (stop) stop.addEventListener('click', () => {
+            if (!state.tl) return;
+            state.tl.stop();
+            showSlot(0, { force: true });
+            syncTransport();
+        });
+        if (seek) {
+            seek.addEventListener('input', () => {
+                if (!state.tl) return;
+                state.scrubbing = true;
+                state.tl.seek(Number(seek.value));
+                syncTransport();
+            });
+            seek.addEventListener('change', () => {
+                state.scrubbing = false;
+                syncTransport();
+            });
+        }
+        if (loop) loop.addEventListener('change', () => {
+            if (state.tl) state.tl.loop = loop.checked;
+        });
     }
 
     /* ── Actions ────────────────────────────────────────────────────────── */
@@ -264,17 +413,19 @@
         const gen = document.getElementById('mo-generate');
         if (demo) demo.addEventListener('click', loadDemo);
         if (gen) gen.addEventListener('click', generate);
+        wireTransport();
         /* Rendu immédiat du plan de démonstration : le moteur est visible
            dès l'ouverture (aucune attente réseau). */
         loadDemo();
         log('Moteur SVG prêt : ' + M.Components.keys().length + ' composants, ' +
             M.Decorators.keys().length + ' décors, ' +
-            M.Schema.EXPRESSIONS.length + ' expressions.');
+            M.Schema.EXPRESSIONS.length + ' expressions, ' +
+            (window.gsap ? 'GSAP ' + window.gsap.version : 'GSAP absent'));
     }
 
     M.App = {
-        state, DEMO_RAW, init, setPlan, renderScene, renderSceneList,
-        directionFromForm, log, setError, loadDemo, generate
+        state, DEMO_RAW, init, setPlan, renderScene, renderSceneList, buildSlots, showSlot,
+        directionFromForm, log, setError, loadDemo, generate, syncTransport
     };
 
     if (document.readyState === 'loading') {

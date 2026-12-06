@@ -235,12 +235,26 @@ textarea:focus, select:focus {
     border-radius: var(--mo-radius);
     min-height: 480px;
     max-height: 72vh;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
     padding: 1rem;
 }
+
+/* Empilement des scènes : une seule visible (classe .active), les autres
+   servent de cible aux transitions (Sprint 3). */
+.mo-scene-slot {
+    display: none;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    will-change: transform, opacity;
+}
+.mo-scene-slot.active { display: flex; }
 
 .mo-stage svg.lsv-motion-scene {
     max-width: 100%;
@@ -266,6 +280,53 @@ textarea:focus, select:focus {
     color: var(--mo-ink-dim);
 }
 .mo-stage-label { font-weight: 600; color: var(--mo-ink); }
+
+/* ── Transport de lecture (Sprint 3) ───────────────────────────────────── */
+.mo-transport {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.2rem 0;
+}
+.mo-tbtn {
+    background: var(--mo-panel);
+    border: 1px solid var(--mo-border);
+    border-radius: 10px;
+    color: var(--mo-ink);
+    width: 38px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: border-color 0.15s, background 0.15s;
+}
+.mo-tbtn:hover { border-color: var(--mo-accent); background: var(--mo-accent-soft); }
+.mo-tbtn .ms { font-size: 22px; }
+
+.mo-seek {
+    flex: 1;
+    accent-color: var(--mo-accent);
+    cursor: pointer;
+    min-width: 120px;
+}
+.mo-time {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+    color: var(--mo-ink-dim);
+    white-space: nowrap;
+}
+.mo-loop {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.76rem;
+    color: var(--mo-ink-dim);
+    cursor: pointer;
+    user-select: none;
+}
+.mo-loop input { accent-color: var(--mo-accent); }
 
 /* ── Liste de scènes ──────────────────────────────────────────────────── */
 .mo-count {

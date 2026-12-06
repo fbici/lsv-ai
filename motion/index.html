@@ -25,7 +25,7 @@
             </div>
         </div>
         <div class="mo-topbar-right">
-            <span class="mo-badge">Sprint 2 · moteur SVG</span>
+            <span class="mo-badge">Sprint 3 · animation</span>
         </div>
     </header>
 
@@ -106,6 +106,21 @@
                 <span class="mo-stage-label" id="mo-stage-label">Aucune scène</span>
                 <span class="mo-stage-dims" id="mo-stage-dims"></span>
             </div>
+            <!-- ── Transport (Sprint 3) ──────────────────────────────── -->
+            <div class="mo-transport" id="mo-transport">
+                <button type="button" class="mo-tbtn" id="mo-play" title="Lecture / pause">
+                    <span class="ms" id="mo-play-icon">play_circle</span>
+                </button>
+                <button type="button" class="mo-tbtn" id="mo-stop" title="Arrêt (retour au début)">
+                    <span class="ms">stop_circle</span>
+                </button>
+                <input type="range" class="mo-seek" id="mo-seek" min="0" max="100" step="0.1" value="0"
+                    aria-label="Position de lecture">
+                <span class="mo-time" id="mo-time">0:00 / 0:00</span>
+                <label class="mo-loop" title="Rejouer en boucle">
+                    <input type="checkbox" id="mo-loop"> Boucle
+                </label>
+            </div>
         </section>
 
         <!-- ── Scènes ───────────────────────────────────────────────── -->
@@ -132,6 +147,10 @@
     <script src="./svg/components.js"></script>
     <script src="./svg/characters.js"></script>
     <script src="./svg/decorators.js"></script>
+    <script src="./vendor/gsap.min.js"></script>
+    <script src="./anim/timeline.js"></script>
+    <script src="./anim/transitions.js"></script>
+    <script src="./anim/gestures.js"></script>
     <script src="./main.js"></script>
 </body>
 </html>

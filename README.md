@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.19.0
+# LSV.ai — Studio Viral v3.20.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2341,6 +2341,58 @@ compte connecté (quota `chat`).
 
 ---
 
+### 2.41 LSV Motion Studio — Sprint 3 : animation et timeline - v3.20.0
+
+**Objectif du sprint** : donner vie aux scènes — horloge de lecture,
+transitions entre scènes, gestes/entrées des couches et transport de
+lecture, avec GSAP **vendorisé localement** (aucun CDN).
+
+**Ce qui a été construit** :
+
+- **`motion/vendor/gsap.min.js`** — GSAP **3.13.0** téléchargé une fois et
+  commité (72 Ko, en-tête de licence inclus) ; la page ne charge aucun
+  script externe d'animation.
+- **`motion/anim/timeline.js`** — `Timeline.create(plan)` : segments par
+  scène (durées éditoriales), `play/pause/stop/toggle`, `seek` borné,
+  `tick(dt)` **déterministe** (avance manuelle, utilisable sans rAF —
+  c'est ce que testent les suites), `sceneAt`, `progress`, boucle,
+  événements `tick/scene/state/end`, pilote rAF démarré seulement par
+  `play()` ; `formatTime` (mm:ss).
+- **`motion/anim/transitions.js`** — les 5 transitions du schéma (fondu,
+  glissements gauche/droite, zoom, coupe) : `describe()` **pur** (sans
+  GSAP) + `apply()` qui pose le tween (`fromTo`) ou bascule
+  instantanément si GSAP est absent.
+- **`motion/anim/gestures.js`** — 11 presets (entrées `fade-up`,
+  `fade-in`, `pop`, `bounce`, `slide-*`, `spin` ; gestes `talk`, `point`,
+  `react` ; respiration `idle`) ciblant l'**ancre `.mo-anim`** ajoutée
+  dans chaque couche par `engine.js` (le transform d'position de la couche
+  reste intact) ; `presetFor` mappe les entrées du plan (les deux clés
+  `element` (contrat IA) et `target` (forme normalisée) sont acceptées),
+  `playScene` joue les entrées avec leur `at`, `killScene` nettoie.
+- **`motion/main.js`** — toutes les scènes sont rendues en **emplacements
+  empilés** (`.mo-scene-slot`, un seul `.active`) ; `showSlot` gère la
+  transition d'entrée, la sortie en classe `.leaving`, les gestes à chaque
+  passage et la barre de scène ; la timeline est branchée au transport.
+- **Transport** (`motion/index.html` + CSS) — lecture/pause, arrêt,
+  scrubber borné à la durée, compteur `mm:ss / mm:ss`, case boucle ;
+  l'icône suit l'état ; scrubbing → changement de scène en direct ;
+  clic sur une scène = seek au début de son segment.
+- **`tests/motion.test.js`** — section 10 (**173 assertions** au total) :
+  GSAP chargé, segments/durée/bornes/`seek`/`tick`/boucle/fin de course/
+  événements, transitions (describe pur + tween GSAP + coupe instantanée),
+  gestes (presets, `presetFor`, ancre `.mo-anim`, cibles, `playScene`),
+  transport réel (contrôles, bornes, lecture/pause, scrub → scène 2,
+  stop → début), zéro erreur console.
+
+**Limites assumées** : voix/sous-titres (Sprint 5), export (Sprint 6) ;
+sans GSAP tout fonctionne en coupe instantanée (repli gracieux).
+
+**Vérifié** : `npm test` **1577/1577** (7 suites : 78 + 471 + 304 + 179 +
+218 + 154 + **173**) · encodage conforme · aucun secret côté client ·
+aucun CDN d'animation.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -2720,7 +2772,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1521 assertions, 7 suites
+npm test                      # 1577 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -2796,7 +2848,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1521 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1577 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

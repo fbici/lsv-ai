@@ -112,9 +112,11 @@
             'data-type': layer.type,
             transform: transformOf(layer.transform)
         });
-        /* L'ancrage est appliqué à l'intérieur, le transform de la couche
-           positionne le tout : on réordonne en enveloppant. */
-        wrap.appendChild(group);
+        /* Ancre d'animation : les gestes/transitions (Sprint 3) ciblent ce
+           groupe interne, le transform d'position de la couche reste intact. */
+        const anchorG = el('g', { class: 'mo-anim' });
+        anchorG.appendChild(group);
+        wrap.appendChild(anchorG);
 
         const id = 'g-' + String(scene.id).replace(/[^a-zA-Z0-9_-]/g, '') +
             '-' + String(layer.id).replace(/[^a-zA-Z0-9_-]/g, '');

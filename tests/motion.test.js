@@ -1,6 +1,7 @@
-/* Tests LSV Motion Studio (Sprint 2) — schéma, Directeur IA, moteur SVG,
-   personnages, décors, composants, intégration sidebar + page motion/.
-   Convention : check(label, cond, extra) — aucun réseau, fixtures JSON. */
+/* Tests LSV Motion Studio (Sprints 2-3) — schéma, Directeur IA, moteur SVG,
+   personnages, décors, composants, timeline/transitions/gestes, intégration
+   sidebar + page motion/. Convention : check(label, cond, extra) — aucun
+   réseau, fixtures JSON. */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -421,12 +422,12 @@ function fixtureRaw() {
     check('journal : moteur prêt', /Moteur SVG prêt/.test(w.document.getElementById('mo-log').textContent));
     check('journal : plan chargé (ok)', !!w.document.querySelector('.mo-log-line.ok'));
 
-    /* Clic scène 2 → changement de rendu */
+    /* Clic scène 2 → l'emplacement actif bascule */
     const btn2 = w.document.querySelector('.mo-scene-item[data-scene-index="1"]');
     btn2.dispatchEvent(new w.Event('click', { bubbles: true }));
     await new Promise(r => setTimeout(r, 50));
-    check('clic scène 2 → SVG de la scène 2 rendu',
-        w.document.querySelector('#mo-stage svg').getAttribute('data-scene') === 'mo_scn_2');
+    check('clic scène 2 → emplacement actif = scène 2',
+        w.document.querySelector('#mo-stage .mo-scene-slot.active svg').getAttribute('data-scene') === 'mo_scn_2');
     check('scène 2 : décor market',
         !!w.document.querySelector('#mo-stage svg [data-decor="market"]'));
     check('active basculée sur scène 2',
@@ -436,9 +437,148 @@ function fixtureRaw() {
     w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
     await new Promise(r => setTimeout(r, 50));
     check('recharge démonstration → scène 1 de nouveau',
-        w.document.querySelector('#mo-stage svg').getAttribute('data-scene') === 'mo_scn_1');
+        w.document.querySelector('#mo-stage .mo-scene-slot.active svg').getAttribute('data-scene') === 'mo_scn_1');
 
     check('toujours zéro erreur console sur la page', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ════════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 10. TIMELINE & ANIMATION (Sprint 3) ===');
+
+    /* GSAP vendorisé (fichier local, jamais de CDN) */
+    check('GSAP vendorisé et chargé', typeof w.gsap !== 'undefined' &&
+        /^3\./.test(String(w.gsap.version)), w.gsap && w.gsap.version);
+
+    /* ── Timeline (logique pure) ── */
+    const Tl = M.Timeline;
+    const tl = Tl.create(planOk);
+    check('segments = une par scène (2)', tl.segments.length === 2, tl.segments.length);
+    check('durée = totalDuration du plan',
+        Math.abs(tl.duration - Sch.totalDuration(planOk)) < 1e-9, tl.duration);
+    check('sceneAt aux bornes',
+        tl.sceneAt(0) === 0 &&
+        tl.sceneAt(tl.segments[1].start) === 1 &&
+        tl.sceneAt(tl.duration) === 1 &&
+        tl.sceneAt(-4) === 0 && tl.sceneAt(9999) === 1);
+    tl.seek(tl.duration / 2);
+    check('progress à mi-parcours', Math.abs(tl.progress() - 0.5) < 1e-9, tl.progress());
+    check('seek borné [0 · durée]',
+        (tl.seek(-5), tl.time === 0) && (tl.seek(999), tl.time === tl.duration));
+    tl.seek(0);
+    check('tick n\'avance pas en pause', (tl.tick(2), tl.time === 0));
+    tl.play();
+    check('lecture → playing', tl.playing === true);
+    check('tick(dt) avance le temps', (tl.tick(1.5), Math.abs(tl.time - 1.5) < 1e-9), tl.time);
+    const sceneEvents = [];
+    tl.on('scene', i => sceneEvents.push(i));
+    tl.seek(tl.segments[1].start + 0.5);
+    check('événement scene au franchissement', sceneEvents.indexOf(1) >= 0,
+        JSON.stringify(sceneEvents));
+    tl.pause();
+    check('pause → playing false', tl.playing === false);
+    tl.loop = true;
+    tl.play();
+    tl.seek(tl.duration - 0.05);
+    tl.tick(0.2);
+    check('boucle replie le temps sans arrêter',
+        tl.playing === true && tl.time < tl.duration && tl.time >= 0, tl.time);
+    tl.pause();
+    tl.loop = false;
+    tl.play();
+    tl.seek(tl.duration - 0.01);
+    tl.tick(0.5);
+    check('fin de course → arrêt en fin + playing false',
+        tl.playing === false && tl.time === tl.duration, tl.time);
+    check('formatTime mm:ss', Tl.formatTime(0) === '0:00' && Tl.formatTime(65) === '1:05' &&
+        Tl.formatTime(599) === '9:59');
+    tl.destroy();
+    check('destroy en arrêt', tl.playing === false);
+
+    /* ── Transitions ── */
+    const Tr = M.Transitions;
+    ['fade', 'slide-left', 'slide-right', 'zoom', 'cut'].forEach(n =>
+        check('transition déclarée : ' + n, Tr.has(n)));
+    check('transition inconnue refusée', !Tr.has('dissolve-3d'));
+    check('cut → aucun tween', Tr.describe('cut', 'in') === null);
+    const fadeSpec = Tr.describe('fade', 'in');
+    check('fondu d\'entrée : opacité 0 → 1',
+        !!fadeSpec && fadeSpec.from.opacity === 0 && fadeSpec.to.opacity === 1);
+    const fadeOut = Tr.describe('fade', 'out');
+    check('fondu de sortie : opacité → 0', !!fadeOut && fadeOut.to.opacity === 0);
+    const slotDiv = w.document.createElement('div');
+    check('apply cut = instantané (null + visible)',
+        Tr.apply('cut', slotDiv, 'in') === null && slotDiv.style.opacity === '1');
+    const fadeTw = Tr.apply('fade', slotDiv, 'in', { paused: true });
+    check('apply fade crée un tween GSAP (0,6 s)',
+        !!fadeTw && typeof fadeTw.duration === 'function' &&
+        Math.abs(fadeTw.duration() - 0.6) < 0.01);
+    if (fadeTw) fadeTw.kill();
+    slotDiv.style.opacity = '';
+    check('apply sans cible → null', Tr.apply('fade', null, 'in') === null);
+
+    /* ── Gestes & entrées ── */
+    const Gest = M.Gestures;
+    ['fade-up', 'fade-in', 'pop', 'bounce', 'slide-left', 'slide-right', 'spin',
+        'talk', 'point', 'react', 'idle'
+    ].forEach(n => check('preset de geste : ' + n, Gest.has(n)));
+    check('presetFor : effets explicites du plan',
+        Gest.presetFor({ kind: 'enter', effect: 'bounce' }) === 'bounce' &&
+        Gest.presetFor({ kind: 'gesture', effect: 'talk' }) === 'talk');
+    check('presetFor : replis par type',
+        Gest.presetFor({ kind: 'enter', effect: 'zzz' }) === 'fade-up' &&
+        Gest.presetFor({ kind: 'gesture' }) === 'talk' &&
+        Gest.presetFor(null) === 'fade-in');
+    const svgSlot0 = w.document.querySelector('.mo-scene-slot[data-scene-slot="0"] svg');
+    const scene0 = M.App.state.plan.scenes[0];
+    check('ancre .mo-anim dans les couches',
+        svgSlot0.querySelectorAll('[data-layer] .mo-anim').length >= 3,
+        svgSlot0.querySelectorAll('[data-layer] .mo-anim').length);
+    const kofiTarget = Gest.resolveTarget(svgSlot0, scene0, 'Kofi');
+    check('cible Kofi résolue (ancre .mo-anim)',
+        !!kofiTarget && kofiTarget.classList.contains('mo-anim'));
+    check('cible absente → null', Gest.resolveTarget(svgSlot0, scene0, 'Ghost') === null);
+    const gTw = Gest.apply(kofiTarget, 'fade-up', { paused: true });
+    check('apply geste → tween GSAP', !!gTw && typeof gTw.duration === 'function');
+    if (gTw) gTw.kill();
+    const sceneTweens = Gest.playScene(svgSlot0, scene0, { paused: true });
+    check('playScene joue les entrées de la scène',
+        sceneTweens.length === scene0.animation.length && sceneTweens.length >= 1,
+        sceneTweens.length + '/' + scene0.animation.length);
+    sceneTweens.forEach(t => t.kill());
+
+    /* ── Transport (page réelle) ── */
+    const App = M.App;
+    check('contrôles de transport présents',
+        ['mo-play', 'mo-stop', 'mo-seek', 'mo-time', 'mo-loop'].every(id =>
+            !!w.document.getElementById(id)));
+    const seekEl = w.document.getElementById('mo-seek');
+    check('scrubber borné à la durée du plan',
+        Math.abs(Number(seekEl.getAttribute('max')) - App.state.tl.duration) < 0.01,
+        seekEl.getAttribute('max'));
+    check('compteur au format mm:ss / mm:ss',
+        /^\d+:\d{2} \/ \d+:\d{2}$/.test(w.document.getElementById('mo-time').textContent),
+        w.document.getElementById('mo-time').textContent);
+    check('un seul emplacement de scène actif',
+        w.document.querySelectorAll('.mo-scene-slot.active').length === 1);
+    check('trois emplacements rendus (scènes empilées)',
+        w.document.querySelectorAll('.mo-scene-slot').length === 3,
+        w.document.querySelectorAll('.mo-scene-slot').length);
+    const playBtn = w.document.getElementById('mo-play');
+    playBtn.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('bouton lecture → playing', App.state.tl.playing === true);
+    check('icône bascule sur pause',
+        w.document.getElementById('mo-play-icon').textContent === 'pause');
+    playBtn.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('bouton pause → playing false', App.state.tl.playing === false);
+    seekEl.value = String(App.state.tl.segments[1].start + 0.5);
+    seekEl.dispatchEvent(new w.Event('input', { bubbles: true }));
+    check('scrub → scène 2 active',
+        App.state.sceneIndex === 1 &&
+        w.document.querySelector('.mo-scene-slot.active').getAttribute('data-scene-slot') === '1',
+        App.state.sceneIndex);
+    w.document.getElementById('mo-stop').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('stop → temps 0 et scène 1', App.state.tl.time === 0 && App.state.sceneIndex === 0);
+    check('zéro erreur console après la section animation', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */
