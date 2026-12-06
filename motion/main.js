@@ -130,6 +130,7 @@
     }
 
     function setPlan(plan, sourceLabel) {
+        M.Schema.ensureProject(plan);
         const v = M.Schema.validatePlan(plan);
         if (!v.ok) {
             log('Plan refusé : ' + v.errors[0], 'error');
@@ -151,6 +152,9 @@
         renderScene(0, { instant: true });
         renderPanels();
         syncUndoButtons();
+        /* Audio : recharge les blobs enregistrés (best-effort) puis rend. */
+        renderVoice();
+        M.AudioCache.load(plan).then(() => renderVoice()).catch(() => {});
         log('Plan « ' + plan.name + ' » chargé (' + plan.scenes.length +
             ' scènes, ' + plan.characters.length + ' personnages) — ' + sourceLabel, 'ok');
         return true;
@@ -214,6 +218,7 @@
         M.PropertiesPanel.render(ctx());
         M.CharactersPanel.render(ctx());
         M.TimelineView.render(ctx());
+        renderVoice();
     }
 
     function undo() {
@@ -348,6 +353,14 @@
             refreshProjectsSelect();
             const sel = document.getElementById('mo-projects');
             if (sel) sel.value = entry.id;
+            /* Purge des blobs audio orphelins (best-effort, R7). */
+            try {
+                const used = new Set();
+                (state.plan.audio.tracks || []).forEach(t => {
+                    if (t && t.blobKey) used.add(String(t.blobKey));
+                });
+                if (M.IDB && M.IDB.supported()) M.IDB.pruneBlobs(used).catch(() => {});
+            } catch (e) { /* best-effort */ }
             log('Projet « ' + entry.name + ' » enregistré (' + entry.scenes + ' scènes).', 'ok');
             return true;
         } catch (e) {
@@ -615,6 +628,270 @@
         });
     }
 
+    /* ── Voix & sous-titres (Sprint 5) ───────────────────────────────────── */
+    function trackLabel(track) {
+        if (!track) return '?';
+        if (track.kind === 'narration') return 'Narration';
+        const char = (state.plan.characters || [])
+            .filter(c => c && c.id === track.characterId)[0];
+        const n = (Number(track.dialogueIndex) || 0) + 1;
+        return 'Réplique ' + n + (char ? ' — ' + char.name : '');
+    }
+
+    function fmtTime(s) {
+        return (Math.round(Number(s) * 10) / 10) + ' s';
+    }
+
+    /* Rend la carte Voix & sous-titres pour la scène active. */
+    function renderVoice() {
+        const statusEl = document.getElementById('mo-voice-status');
+        const listEl = document.getElementById('mo-track-list');
+        const cueEl = document.getElementById('mo-cue-list');
+        if (!statusEl || !listEl || !cueEl) return;
+        const plan = state.plan;
+        const styleSel = document.getElementById('mo-sub-style');
+        const enabledChk = document.getElementById('mo-sub-enabled');
+        if (!plan) {
+            statusEl.textContent = 'Aucun plan chargé.';
+            listEl.innerHTML = '';
+            cueEl.innerHTML = '<div class="mo-empty">Charge un plan pour générer la voix.</div>';
+            return;
+        }
+        const scene = plan.scenes[state.sceneIndex];
+        if (!scene) return;
+        const info = M.VoiceService.available();
+        const tracks = (plan.audio.tracks || []).filter(t => t && t.sceneId === scene.id);
+        const ready = tracks.filter(t => t.status === 'ready').length;
+        const errors = tracks.filter(t => t.status === 'error').length;
+        statusEl.textContent = 'Fournisseur : ' + (info.label || info.provider) +
+            (info.ok ? '' : ' — ' + (info.message || 'indisponible')) +
+            ' · scène : ' + ready + ' piste(s) prête(s)' +
+            (errors ? ' · ' + errors + ' en erreur' : '');
+        statusEl.classList.toggle('mo-warn', !info.ok || errors > 0);
+
+        listEl.innerHTML = '';
+        if (!tracks.length) {
+            listEl.innerHTML = '<div class="mo-empty">Aucune piste sur cette scène.</div>';
+        }
+        tracks.forEach(t => {
+            const row = document.createElement('div');
+            row.className = 'mo-track-row mo-status-' + t.status;
+            const name = document.createElement('span');
+            name.className = 'mo-track-name';
+            name.textContent = trackLabel(t);
+            const dur = document.createElement('span');
+            dur.className = 'mo-track-dur';
+            dur.textContent = t.status === 'ready' ? fmtTime(t.duration) :
+                (t.status === 'error' ? 'erreur' : '…');
+            if (t.status === 'error' && t.error) dur.title = t.error;
+            row.appendChild(name);
+            row.appendChild(dur);
+            const acts = document.createElement('span');
+            acts.className = 'mo-track-acts';
+            const listen = document.createElement('button');
+            listen.type = 'button';
+            listen.className = 'mo-tbtn';
+            listen.title = 'Écouter';
+            listen.setAttribute('data-voice-action', 'play');
+            listen.setAttribute('data-track-id', t.id);
+            listen.innerHTML = '<span class="ms">volume_up</span>';
+            const regen = document.createElement('button');
+            regen.type = 'button';
+            regen.className = 'mo-tbtn';
+            regen.title = 'Régénérer ce segment';
+            regen.setAttribute('data-voice-action', 'regen');
+            regen.setAttribute('data-track-id', t.id);
+            regen.innerHTML = '<span class="ms">refresh</span>';
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'mo-tbtn';
+            del.title = 'Supprimer la piste';
+            del.setAttribute('data-voice-action', 'delete');
+            del.setAttribute('data-track-id', t.id);
+            del.innerHTML = '<span class="ms">delete</span>';
+            acts.appendChild(listen);
+            acts.appendChild(regen);
+            acts.appendChild(del);
+            row.appendChild(acts);
+            listEl.appendChild(row);
+        });
+
+        if (styleSel) styleSel.value = M.Subtitles.styleOf(plan);
+        if (enabledChk) enabledChk.checked = !!plan.subtitles.enabled;
+
+        const cues = Array.isArray(scene.subtitleCues) ? scene.subtitleCues : [];
+        cueEl.innerHTML = '';
+        if (!cues.length) {
+            cueEl.innerHTML = '<div class="mo-empty">Aucun sous-titre sur cette scène ' +
+                '(génère la voix pour les synchroniser).</div>';
+            return;
+        }
+        cues.forEach(c => {
+            const row = document.createElement('div');
+            row.className = 'mo-cue-row' + (c.manual ? ' mo-cue-manual' : '');
+            const time = document.createElement('span');
+            time.className = 'mo-cue-time';
+            time.textContent = fmtTime(c.start) + ' → ' + fmtTime(c.end);
+            time.title = c.manual ? 'Sous-titre édité à la main (conservé)' : 'Dérivé de l’audio mesuré';
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'mo-cue-text';
+            input.value = c.text;
+            input.setAttribute('data-cue-id', c.id);
+            input.addEventListener('change', () => {
+                mutate('sous-titre édité', p => {
+                    M.Subtitles.updateText(p, state.sceneIndex, c.id, input.value);
+                });
+            });
+            row.appendChild(time);
+            row.appendChild(input);
+            if (c.manual) {
+                const badge = document.createElement('span');
+                badge.className = 'mo-cue-badge';
+                badge.textContent = 'mani';
+                badge.title = 'Édité à la main : conservé lors des recalculs';
+                row.appendChild(badge);
+            }
+            cueEl.appendChild(row);
+        });
+    }
+
+    /* Génération asynchrone : enregistre l'historique puis rafraîchit. */
+    async function withVoiceHistory(fn) {
+        try {
+            const res = await fn();
+            if (state.history && state.plan) state.history.record(state.plan);
+            refreshAll();
+            return res;
+        } catch (e) {
+            setError(e);
+            refreshAll();
+            return null;
+        }
+    }
+
+    function reportVoiceResults(results) {
+        (results || []).forEach(t => {
+            if (!t) return;
+            if (t.status === 'ready') {
+                log('Voix prête : ' + trackLabel(t) + ' (' + fmtTime(t.duration) + ' mesurées).', 'ok');
+            } else if (t.status === 'error') {
+                log('Voix en erreur — ' + trackLabel(t) + ' : ' + (t.error || 'erreur inconnue'), 'error');
+            }
+        });
+    }
+
+    /* Voix de la scène active : narration (si texte) + toutes les répliques. */
+    async function generateVoiceScene() {
+        const plan = state.plan;
+        if (!plan) return null;
+        const btn = document.getElementById('mo-voice-scene');
+        if (btn) btn.disabled = true;
+        log('Génération vocale de la scène ' + (state.sceneIndex + 1) + '…');
+        const results = await withVoiceHistory(async () => {
+            const i = state.sceneIndex;
+            const scene = plan.scenes[i];
+            const out = [];
+            if (String(scene.narration || '').trim()) {
+                out.push(await M.Narrator.generateScene(plan, i));
+            }
+            const reps = await M.Dialogue.generateScene(plan, i);
+            return out.concat(reps);
+        });
+        if (btn) btn.disabled = false;
+        reportVoiceResults(results);
+        return results;
+    }
+
+    /* Voix de toutes les scènes (une erreur n'arrête pas la suite). */
+    async function generateVoiceAll() {
+        const plan = state.plan;
+        if (!plan) return null;
+        const btn = document.getElementById('mo-voice-all');
+        if (btn) btn.disabled = true;
+        log('Génération vocale de toutes les scènes…');
+        const results = await withVoiceHistory(async () => {
+            const out = [];
+            for (let i = 0; i < plan.scenes.length; i++) {
+                const scene = plan.scenes[i];
+                if (String(scene.narration || '').trim()) {
+                    out.push(await M.Narrator.generateScene(plan, i));
+                }
+                const reps = await M.Dialogue.generateScene(plan, i);
+                out.push.apply(out, reps);
+            }
+            return out;
+        });
+        if (btn) btn.disabled = false;
+        reportVoiceResults(results);
+        return results;
+    }
+
+    /* Actions de la liste des pistes (délégation) : écouter / régénérer /
+       supprimer. */
+    async function handleVoiceAction(e) {
+        const btn = e.target && e.target.closest ?
+            e.target.closest('button[data-voice-action]') : null;
+        if (!btn || !state.plan) return;
+        const action = btn.getAttribute('data-voice-action');
+        const trackId = btn.getAttribute('data-track-id');
+        const plan = state.plan;
+        const track = (plan.audio.tracks || []).filter(t => t && t.id === trackId)[0];
+        if (!track) return;
+        if (action === 'play') {
+            const blob = track.blobKey ? M.AudioCache.get(track.blobKey) : null;
+            if (!blob) {
+                log('Audio non disponible pour « ' + trackLabel(track) +
+                    ' » : réouvre le projet ou régénère la piste.', 'error');
+                return;
+            }
+            const ok = M.VoiceService.play(blob);
+            if (!ok) log('Écoute indisponible dans ce navigateur.', 'error');
+            return;
+        }
+        if (action === 'regen') {
+            const si = plan.scenes.findIndex(s => s && s.id === track.sceneId);
+            if (si < 0) return;
+            btn.disabled = true;
+            log('Régénération : ' + trackLabel(track) + '…');
+            const res = await withVoiceHistory(async () => {
+                if (track.kind === 'narration') return [await M.Narrator.generateScene(plan, si)];
+                return [await M.Dialogue.generateReplica(plan, si, Number(track.dialogueIndex))];
+            });
+            btn.disabled = false;
+            reportVoiceResults(res);
+            return;
+        }
+        if (action === 'delete') {
+            mutate('suppression de piste', p => {
+                M.AudioMixer.removeTrack(p, trackId);
+            });
+            log('Piste supprimée : ' + trackLabel(track), 'ok');
+        }
+    }
+
+    function wireVoice() {
+        const sceneBtn = document.getElementById('mo-voice-scene');
+        const allBtn = document.getElementById('mo-voice-all');
+        const list = document.getElementById('mo-track-list');
+        const style = document.getElementById('mo-sub-style');
+        const enabled = document.getElementById('mo-sub-enabled');
+        if (sceneBtn) sceneBtn.addEventListener('click', generateVoiceScene);
+        if (allBtn) allBtn.addEventListener('click', generateVoiceAll);
+        if (list) list.addEventListener('click', handleVoiceAction);
+        if (style) style.addEventListener('change', () => {
+            mutate('style de sous-titres', p => {
+                p.subtitles.style = style.value === 'classic' ? 'classic' : 'social';
+                M.Subtitles.rebuildAll(p);
+            });
+        });
+        if (enabled) enabled.addEventListener('change', () => {
+            mutate('affichage des sous-titres', p => {
+                p.subtitles.enabled = enabled.checked;
+            });
+        });
+    }
+
     /* ── Actions ────────────────────────────────────────────────────────── */
     function loadDemo() {
         try {
@@ -651,6 +928,7 @@
         wireHistoryButtons();
         wireSceneTools();
         wireTopbar();
+        wireVoice();
         M.CharactersPanel.wireAdd(() => ctx());
         const stage = document.getElementById('mo-stage');
         if (stage) stage.addEventListener('click', selectLayerFromEvent);
@@ -668,7 +946,8 @@
         state, DEMO_RAW, init, setPlan, renderScene, renderSceneList, buildSlots, showSlot,
         directionFromForm, log, setError, loadDemo, generate, syncTransport,
         mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
-        saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons
+        saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
+        renderVoice, trackLabel, generateVoiceScene, generateVoiceAll
     };
 
     if (document.readyState === 'loading') {

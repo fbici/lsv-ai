@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.21.0
+# LSV.ai — Studio Viral v3.22.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2453,6 +2453,84 @@ fichier manuel (pas d'auto-save), IndexedDB audio différé au Sprint 5.
 
 ---
 
+### 2.43 LSV Motion Studio — Sprint 5 : voix, dialogues & sous-titres - v3.22.0
+
+**Objectif du sprint** : la parole — synthèse vocale réelle segment par
+segment, durées **mesurées**, scènes recalées sur l'audio et sous-titres
+synchronisés éditables, sans jamais simuler un fichier son.
+
+**Choix du fournisseur TTS (décision définitive — risque R1)** : Piper
+TTS local via `@mintplex-labs/piper-tts-web` (MIT, vendorisé dans
+`motion/vendor/piper/`) — synthèse WebAssembly **dans le navigateur**,
+sans clé ni secret, voix françaises (siwis / tom / gilles), sortie WAV
+réelle dont la durée se mesure à l'entête. Candidats écartés et
+motivés : **Agnes** (fournisseur de la passerelle : aucun endpoint TTS
+documenté — chat / image / vidéo seulement), **Web Speech API** (aucun
+blob → ni mesure ni export MP4), **OpenAI / ElevenLabs / Google TTS**
+(clé absente du projet → non activable ; règle : aucun secret côté
+client), **Edge TTS non officielle** (fragile, conditions incertaines),
+**StreamElements** (réponse 401 fermée), **Google TTS** (pas d'en-tête
+CORS). Modèles et binaires wasm sont téléchargés une fois à la première
+génération (CDN publics + cache OPFS), sans effet sur le reste de l'app.
+
+**Ce qui a été construit** :
+
+- **`motion/audio/voice-service.js`** — abstraction du contrat §8
+  (`available()` / `generate({text, voice, style}) → {blob, duration,
+  words}`) avec fournisseurs interchangeables (`register` / `useProvider`) ;
+  mesure de durée à trois étages : entête **RIFF/WAV exacte** →
+  `AudioContext.decodeAudioData` → `<audio>`, sinon erreur honnête (jamais
+  une durée inventée) ; cache mémoire des blobs + persistance IndexedDB
+  best-effort ; écoute d'aperçu.
+- **`motion/storage/idb.js`** — base `lsv-motion`, store `blobs`
+  (patron Studio) : `put/get/delete/prune` ; `supported()` faux sous
+  jsdom → repli mémoire sans plantage. Le JSON du projet reste en
+  localStorage (API synchrone du Sprint 4 préservée).
+- **`motion/audio/narrator.js` / `dialogue.js`** — génération **par
+  segment** (narration par scène, réplique par réplique) : statuts
+  `pending | ready | error` + message affiché, **régénération
+  indépendante** (un échec ne bloque ni les autres segments ni le reste du
+  projet), voix du personnage rattaché, jamais de simulation.
+- **`motion/audio/audio-mixer.js`** — mise en page des pistes (narration
+  en 0, répliques dans l'ordre, écart 0,25 s **sans aucun recouvrement**,
+  durées = mesures réelles, scène recalée dans les bornes 2–30 s,
+  `durationSource: audio`, `scene.dialogue[i].start/duration` synchronisés,
+  une piste en erreur ne décale pas les autres) + niveaux (volume, fondus
+  d'entrée/sortie linéaires, master) en **logique pure testable** ; graphe
+  Web Audio réel (`supported()` false sous jsdom, patron Studio).
+- **`motion/audio/subtitles.js`** — découpage classique **≤ 42
+  caractères** et social **≤ 3 mots** ; cues issues des textes mais
+  **bornées par les fenêtres audio mesurées** (répartition
+  proportionnelle, fin exacte sur la piste) ; **éditée à la main =
+  conservée** (`manual: true` survit aux rebâtissages et régénérations).
+- **Interface « Voix & sous-titres »** : génération de la scène active /
+  de toutes les voix, liste des pistes (écouter · régénérer · supprimer,
+  statut coloré + durée mesurée), sélecteur de style et case
+  « Affichés », édition des cues avec badge « mani » ; journal honnête
+  des erreurs (fournisseur, panne, décodeur absent).
+- **`motion/core/schema.js`** — `defaultAudio` / `defaultSubtitles` /
+  `ensureProject` : les plans sauvés avant le Sprint 5 se chargent sans
+  cassure.
+- **`tests/motion.test.js`** — section 12 (**317 assertions** au total) :
+  contrat VoiceService + mesure WAV exacte, mock de test (double, jamais
+  en production) + erreurs propagées, niveaux/fondus, mise en page sans
+  recouvrement (clamp 30 s, piste en erreur sans effet), narrator /
+  dialogue (régénération, échec indépendant, durée conservée),
+  découpage 42 car. / 3 mots + conservation de l'édition, structure et
+  scripts de l'interface, génération réelle via l'UI, zéro erreur
+  console.
+
+**Limites assumées** : première génération = téléchargement du modèle de
+voix (dizaines de Mo, caché en OPFS) ; pas de synthèse hors ligne sans
+ce cache ; rythme/intonation non pilotables (Piper n'expose ni `rate` ni
+`pitch`) ; test navigateur manuel restant : génération Piper réelle sur
+Chrome (modèle téléchargé, WAV mesuré, écoute).
+
+**Vérifié** : `npm test` **1721/1721** (7 suites : 78 + 471 + 304 + 179 +
+218 + 154 + **317**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -2832,7 +2910,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1634 assertions, 7 suites
+npm test                      # 1721 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -2908,7 +2986,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1634 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1721 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

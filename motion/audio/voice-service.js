@@ -1,0 +1,325 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   LSV Motion Studio — VoiceService (Sprint 5, contrat §8)
+   ───────────────────────────────────────────────────────────────────────────
+   Abstraction TTS : fournisseur interchangeable, durée TOUJOURS MESURÉE sur
+   le blob (entête RIFF/WAV → AudioContext → <audio>), jamais estimée.
+
+   Fournisseur par défaut : Piper TTS local (@mintplex-labs/piper-tts-web,
+   vendorisé) — synthèse dans le navigateur (WebAssembly), sans clé, sans
+   coût, sans secret, voix françaises, sortie WAV réelle exportable.
+
+   Choix motivé (Sprint 5) — candidats évalués :
+     • Agnes (fournisseur de la passerelle) : aucun endpoint TTS documenté
+       (chat / image / vidéo seulement) → écarté.
+     • Web Speech API : synthèse réelle mais AUCUN blob → pas mesurable,
+       pas exportable en MP4 → écarté comme générateur.
+     • OpenAI / ElevenLabs / Google TTS : clé absente du projet →
+       non activable (règle : aucun secret côté client) → écartés.
+     • Edge TTS (websocket non officielle) : fragile, conditions
+       d'utilisation incertaines → écarté.
+     • Piper : MIT, offline après téléchargement du modèle, voix FR,
+       blob WAV → RETENU.
+   Jamais de simulation : si la synthèse échoue, le segment passe en
+   statut `error` avec un message honnête et reste régénérable seul.
+
+   Contrat :
+     VoiceService.available() → {ok, provider, voices[], message}
+     VoiceService.generate({text, voice, style}) → {blob, duration, words?}
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function () {
+    const M = (window.LSVMotion = window.LSVMotion || {});
+
+    /* ── Cache mémoire des blobs (clé → Blob) ──────────────────────────────
+       IndexedDB est un complément asynchrone best-effort : ce cache est la
+       source de la session (fonctionne même sans IDB, sous jsdom). */
+    const AudioCache = {
+        _map: new Map(),
+        set(key, blob) { if (key && blob) this._map.set(String(key), blob); return blob; },
+        get(key) { return this._map.get(String(key)) || null; },
+        has(key) { return this._map.has(String(key)); },
+        remove(key) { return this._map.delete(String(key)); },
+        keys() { return Array.from(this._map.keys()); },
+        clear() { this._map.clear(); },
+
+        /* Persiste un blob en IndexedDB (best-effort : jamais une erreur
+           bloquante — le cache mémoire reste utilisable). */
+        async save(key, blob) {
+            try {
+                if (M.IDB && M.IDB.supported()) await M.IDB.putBlob(key, blob);
+            } catch (e) { /* mode privé / quota : ignoré, honnête côté UI */ }
+        },
+
+        /* Recharge depuis IndexedDB les blobs référencés par le plan. */
+        async load(plan) {
+            if (!plan || !(M.IDB && M.IDB.supported())) return 0;
+            const keys = new Set();
+            const tracks = plan.audio && Array.isArray(plan.audio.tracks) ? plan.audio.tracks : [];
+            tracks.forEach(t => { if (t && t.blobKey) keys.add(String(t.blobKey)); });
+            let loaded = 0;
+            for (const key of keys) {
+                if (this.has(key)) continue;
+                try {
+                    const blob = await M.IDB.getBlob(key);
+                    if (blob) { this.set(key, blob); loaded++; }
+                } catch (e) { /* best-effort */ }
+            }
+            return loaded;
+        },
+
+        /* Supprime de la mémoire + d'IndexedDB (régénération/remplacement). */
+        async purge(key) {
+            this.remove(key);
+            try {
+                if (M.IDB && M.IDB.supported()) await M.IDB.deleteBlob(key);
+            } catch (e) { /* best-effort */ }
+        }
+    };
+
+    /* ── Mesure de durée (règle R6 : toujours mesurée) ──────────────────── */
+
+    /* Entête RIFF/WAV : durée exacte = taille du bloc data / débit, sans
+       décodeur. C'est la sortie de Piper (pcm2wav) et le seul chemin de
+       mesure fiable sous jsdom (pas d'AudioContext). */
+    function wavDurationSeconds(buffer) {
+        try {
+            const dv = new DataView(buffer);
+            if (dv.byteLength < 44) return null;
+            const str = (o, n) => {
+                let s = '';
+                for (let i = 0; i < n; i++) s += String.fromCharCode(dv.getUint8(o + i));
+                return s;
+            };
+            if (str(0, 4) !== 'RIFF' || str(8, 4) !== 'WAVE') return null;
+            let off = 12;
+            let rate = 0, channels = 0, bits = 0, dataSize = null;
+            while (off + 8 <= dv.byteLength) {
+                const id = str(off, 4);
+                const size = dv.getUint32(off + 4, true);
+                if (id === 'fmt ' && off + 24 <= dv.byteLength) {
+                    channels = dv.getUint16(off + 10, true);
+                    rate = dv.getUint32(off + 12, true);
+                    bits = dv.getUint16(off + 22, true);
+                } else if (id === 'data') {
+                    /* Taille réellement disponible si l'annonce dépasse. */
+                    dataSize = Math.min(size, dv.byteLength - (off + 8));
+                    break;
+                }
+                off += 8 + size + (size % 2);
+            }
+            if (!rate || !channels || !bits || dataSize == null || dataSize <= 0) return null;
+            const bytesPerSecond = rate * channels * (bits / 8);
+            if (!bytesPerSecond) return null;
+            const d = dataSize / bytesPerSecond;
+            return d > 0 && isFinite(d) ? d : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function blobToBuffer(blob) {
+        if (blob && typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+        return new Promise((resolve, reject) => {
+            try {
+                const fr = new FileReader();
+                fr.onload = () => resolve(fr.result);
+                fr.onerror = () => reject(fr.error || new Error('lecture du blob'));
+                fr.readAsArrayBuffer(blob);
+            } catch (e) { reject(e); }
+        });
+    }
+
+    /* Durée mesurée du blob : WAV (exact) → AudioContext → <audio>.
+       Lève une Error honnête si AUCUN décodeur n'est disponible. */
+    async function measureDuration(blob) {
+        if (!blob || typeof blob.size !== 'number' || blob.size === 0) {
+            throw new Error('Audio absent : durée mesurée impossible.');
+        }
+        try {
+            const buf = await blobToBuffer(blob);
+            const wav = wavDurationSeconds(buf);
+            if (wav != null) return wav;
+        } catch (e) { /* repli sur un décodeur navigateur */ }
+
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+            let ctx = null;
+            try {
+                ctx = new AC();
+                const buf = await blobToBuffer(blob);
+                const decoded = await ctx.decodeAudioData(buf);
+                if (decoded && decoded.duration > 0) return decoded.duration;
+            } catch (e) { /* repli <audio> */ } finally {
+                if (ctx) { try { ctx.close(); } catch (e) {} }
+            }
+        }
+        if (typeof Audio === 'function' && window.URL && typeof URL.createObjectURL === 'function') {
+            let url = null;
+            try {
+                const a = new Audio();
+                url = URL.createObjectURL(blob);
+                await new Promise((resolve, reject) => {
+                    const done = () => { cleanup(); resolve(); };
+                    const fail = () => { cleanup(); reject(new Error('décodage audio')); };
+                    const cleanup = () => {
+                        a.removeEventListener('loadedmetadata', done);
+                        a.removeEventListener('error', fail);
+                        try { URL.revokeObjectURL(url); } catch (e) {}
+                    };
+                    a.addEventListener('loadedmetadata', done);
+                    a.addEventListener('error', fail);
+                    a.src = url;
+                });
+                if (a.duration > 0 && isFinite(a.duration)) return a.duration;
+            } catch (e) { /* final */ }
+        }
+        throw new Error('Durée mesurée impossible : décodeur audio indisponible dans ce navigateur.');
+    }
+
+    /* ── Voix disponibles (Piper, langues FR) ────────────────────────────── */
+    const VOICES = [
+        { voiceId: 'fr_FR-siwis-medium', gender: 'female', language: 'fr', label: 'Siwis — voix féminine' },
+        { voiceId: 'fr_FR-tom-medium', gender: 'male', language: 'fr', label: 'Tom — voix masculine' },
+        { voiceId: 'fr_FR-gilles-low', gender: 'male', language: 'fr', label: 'Gilles — voix masculine (léger)' }
+    ];
+
+    /* Résolution d'une voix de personnage → voiceId Piper. */
+    function resolveVoice(voice) {
+        const v = voice && typeof voice === 'object' ? voice : {};
+        if (v.voiceId && VOICES.some(x => x.voiceId === v.voiceId)) return v.voiceId;
+        const want = v.gender === 'male' ? 'male' : 'female';
+        const hit = VOICES.find(x => x.gender === want) || VOICES[0];
+        return hit.voiceId;
+    }
+
+    /* ── Fournisseurs ────────────────────────────────────────────────────── */
+    const providers = {};
+    let current = 'piper';
+    const sessions = new Map();   /* voiceId → TtsSession Piper (réutilisée) */
+
+    providers.piper = {
+        label: 'Piper TTS — synthèse locale (navigateur, sans clé)',
+        available() {
+            const ok = typeof window.WebAssembly === 'object' &&
+                typeof window.Worker === 'function' &&
+                typeof fetch === 'function';
+            return {
+                ok: ok,
+                provider: 'piper',
+                voices: VOICES,
+                message: ok ? '' :
+                    'Synthèse locale indisponible : ce navigateur ne propose pas WebAssembly ou Worker.'
+            };
+        },
+        async generate(opts) {
+            let mod;
+            try {
+                mod = await import('./vendor/piper/piper-tts-web.js');
+            } catch (e) {
+                throw new Error('Module Piper introuvable (vendor/piper) : ' +
+                    ((e && e.message) || e));
+            }
+            const voiceId = resolveVoice(opts && opts.voice);
+            let session = sessions.get(voiceId);
+            if (!session) {
+                try {
+                    session = await mod.TtsSession.create({
+                        voiceId: voiceId,
+                        progress: opts && opts.progress,
+                        logger: opts && opts.logger
+                    });
+                } catch (e) {
+                    throw new Error('Initialisation Piper impossible (modèle ou réseau) : ' +
+                        ((e && e.message) || e));
+                }
+                sessions.set(voiceId, session);
+            }
+            try {
+                const blob = await session.predict(String(opts.text));
+                return { blob: blob, words: null };
+            } catch (e) {
+                throw new Error('Synthèse Piper échouée : ' + ((e && e.message) || e));
+            }
+        }
+    };
+
+    function available() {
+        const impl = providers[current];
+        if (!impl) {
+            return { ok: false, provider: current, voices: VOICES, message: 'Fournisseur inconnu.' };
+        }
+        const info = impl.available();
+        return {
+            ok: !!info.ok,
+            provider: current,
+            label: impl.label || current,
+            voices: (info.voices && info.voices.length) ? info.voices : VOICES,
+            message: info.message || ''
+        };
+    }
+
+    /* Génération d'un segment : valide, synthétise, mesure la durée.
+       Lève une Error au message français (l'appelant pose statut `error`). */
+    async function generate(opts) {
+        const text = String((opts && opts.text) || '').trim();
+        if (!text) throw new Error('Texte vide : rien à synthétiser.');
+        if (text.length > 1200) {
+            throw new Error('Texte trop long pour une synthèse unique (1200 caractères maximum).');
+        }
+        const impl = providers[current];
+        if (!impl) throw new Error('Fournisseur vocal inconnu : ' + current);
+        const res = await impl.generate(Object.assign({}, opts, { text: text }));
+        if (!res || !res.blob) throw new Error('Le fournisseur n’a renvoyé aucun audio.');
+        const duration = await measureDuration(res.blob);
+        return { blob: res.blob, duration: duration, words: res.words || null, provider: current };
+    }
+
+    function register(name, impl) {
+        if (!name || !impl || typeof impl.generate !== 'function') {
+            throw new Error('Fournisseur invalide (generate requis).');
+        }
+        providers[String(name)] = impl;
+        return providers[name];
+    }
+
+    function useProvider(name) {
+        if (!providers[name]) throw new Error('Fournisseur inconnu : ' + name);
+        current = String(name);
+        return current;
+    }
+
+    function listProviders() {
+        return Object.keys(providers).map(k => ({
+            name: k, label: providers[k].label || k, active: k === current
+        }));
+    }
+
+    /* ── Écoute d'un blob (aperçu) ───────────────────────────────────────── */
+    let playing = null;
+    function play(blob) {
+        if (typeof Audio !== 'function' || !window.URL || typeof URL.createObjectURL !== 'function') {
+            return false;
+        }
+        try {
+            if (playing) { try { playing.pause(); } catch (e) {} playing = null; }
+            const a = new Audio(URL.createObjectURL(blob));
+            playing = a;
+            const p = a.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function stop() {
+        if (playing) { try { playing.pause(); } catch (e) {} playing = null; }
+    }
+
+    M.AudioCache = AudioCache;
+    M.VoiceService = {
+        VOICES, providers,
+        available, generate, register, useProvider, listProviders,
+        resolveVoice, measureDuration, wavDurationSeconds, blobToBuffer,
+        play, stop
+    };
+})();

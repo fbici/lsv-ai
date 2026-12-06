@@ -675,7 +675,7 @@ function fixtureRaw() {
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
-    check('badge du sprint 4', /Sprint 4/.test(w.document.querySelector('.mo-badge').textContent));
+    check('badge du sprint 5', /Sprint 5/.test(w.document.querySelector('.mo-badge').textContent));
     check('scripts d\'édition chargés avant main.js',
         src.indexOf('./core/history-manager.js') < src.indexOf('./main.js') &&
         src.indexOf('./storage/project-storage.js') < src.indexOf('./main.js') &&
@@ -807,6 +807,406 @@ function fixtureRaw() {
         w.document.getElementById('mo-redo').disabled);
 
     check('zéro erreur console après la section édition', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ═══════════════════ 12. VOIX, AUDIO & SOUS-TITRES (Sprint 5) ═════════ */
+    console.log('\n=== 12. VOIX, AUDIO & SOUS-TITRES (Sprint 5) ===');
+    const VS = M.VoiceService;
+
+    /* WAV silencieux RIFF réel : la durée se mesure à l'entête (sans décodeur). */
+    function makeWav(seconds, rate) {
+        rate = rate || 8000;
+        const frames = Math.max(1, Math.round(seconds * rate));
+        const dataSize = frames * 2;
+        const buf = new ArrayBuffer(44 + dataSize);
+        const dv = new DataView(buf);
+        const wstr = (o, s) => {
+            for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i));
+        };
+        wstr(0, 'RIFF');
+        dv.setUint32(4, 36 + dataSize, true);
+        wstr(8, 'WAVE');
+        wstr(12, 'fmt ');
+        dv.setUint32(16, 16, true);
+        dv.setUint16(20, 1, true);
+        dv.setUint16(22, 1, true);
+        dv.setUint32(24, rate, true);
+        dv.setUint32(28, rate * 2, true);
+        dv.setUint16(32, 2, true);
+        dv.setUint16(34, 16, true);
+        wstr(36, 'data');
+        dv.setUint32(40, dataSize, true);
+        return new w.Blob([new Uint8Array(buf)], { type: 'audio/x-wav' });
+    }
+
+    /* ── VoiceService : contrat & mesure ── */
+    const defInfo = VS.available();
+    check('available() : forme du contrat {ok, provider, voices, message}',
+        defInfo && typeof defInfo.ok === 'boolean' && defInfo.provider === 'piper' &&
+        Array.isArray(defInfo.voices) && typeof defInfo.message === 'string');
+    check('fournisseur par défaut = piper (pas de simulation)', defInfo.provider === 'piper');
+    check('sous jsdom : ok=false + message honnête (pas de Worker)',
+        defInfo.ok === false && defInfo.message.length > 0, defInfo.message);
+    check('voix françaises proposées (siwis/tom)',
+        VS.VOICES.some(v => v.voiceId === 'fr_FR-siwis-medium') &&
+        VS.VOICES.some(v => v.voiceId === 'fr_FR-tom-medium'));
+    check('resolveVoice : genre → voix Piper',
+        VS.resolveVoice({ gender: 'male' }) === 'fr_FR-tom-medium' &&
+        VS.resolveVoice({ gender: 'female' }) === 'fr_FR-siwis-medium');
+    check('resolveVoice : voiceId explicite respecté',
+        VS.resolveVoice({ voiceId: 'fr_FR-gilles-low' }) === 'fr_FR-gilles-low');
+
+    const wav125 = makeWav(1.25);
+    check('mesure WAV : durée exacte depuis l’entête RIFF (1,25 s)',
+        Math.abs(await VS.measureDuration(wav125) - 1.25) < 0.01);
+    const wav5 = makeWav(0.5, 16000);
+    check('mesure WAV : fréquence 16 kHz prise en compte (0,5 s)',
+        Math.abs(await VS.measureDuration(wav5) - 0.5) < 0.01);
+    check('wavDurationSeconds : hors RIFF → null',
+        VS.wavDurationSeconds(new ArrayBuffer(64)) === null);
+    let msgNoCodec = '';
+    try {
+        await VS.measureDuration(new w.Blob(['mp3-fake'], { type: 'audio/mpeg' }));
+    } catch (e) { msgNoCodec = e.message; }
+    check('non-WAV sans décodeur → erreur honnête (jamais une durée inventée)',
+        /mesurée impossible/.test(msgNoCodec), msgNoCodec);
+
+    /* ── Fournisseur mock (double de test, enregistré uniquement ici) ── */
+    VS.register('mock', {
+        label: 'Mock de test',
+        available: () => ({ ok: true, provider: 'mock', voices: VS.VOICES, message: '' }),
+        generate: async opts => {
+            if (String(opts.text).indexOf('erreur') >= 0) {
+                throw new Error('panne simulée du fournisseur');
+            }
+            const dur = Math.max(0.5, String(opts.text).length * 0.05);
+            return { blob: makeWav(dur), words: null };
+        }
+    });
+    VS.useProvider('mock');
+    check('register/useProvider : fournisseur mock actif',
+        VS.listProviders().some(p => p.name === 'mock' && p.active));
+    const genOk = await VS.generate({ text: 'Bonjour', voice: { gender: 'male' } });
+    check('generate mock → {blob, duration} mesurés sur le WAV',
+        genOk && genOk.blob && Math.abs(genOk.duration - 0.5) < 0.01 &&
+        genOk.provider === 'mock', genOk && genOk.duration);
+    let msgEmpty = '';
+    try { await VS.generate({ text: '   ' }); } catch (e) { msgEmpty = e.message; }
+    check('texte vide refusé (message français)', /Texte vide/.test(msgEmpty), msgEmpty);
+    let msgFail = '';
+    try { await VS.generate({ text: 'une erreur test' }); } catch (e) { msgFail = e.message; }
+    check('échec fournisseur propagé (statut error côté piste)',
+        /panne simulée/.test(msgFail), msgFail);
+    check('play() jsdom → false honnête (pas de createObjectURL)',
+        VS.play(genOk.blob) === false);
+
+    /* ── IndexedDB & cache mémoire ── */
+    check('IDB.supported() = false sous jsdom (honnête)', M.IDB.supported() === false);
+    const AC = M.AudioCache;
+    AC.set('mo_aud_test', genOk.blob);
+    check('AudioCache set/get/has',
+        AC.has('mo_aud_test') && AC.get('mo_aud_test') === genOk.blob);
+    let saveNoThrow = true;
+    try { await AC.save('mo_aud_test', genOk.blob); } catch (e) { saveNoThrow = false; }
+    check('AudioCache.save best-effort sans IDB (aucune exception)', saveNoThrow);
+    check('AudioCache.load sans IDB → 0 (aucune exception)',
+        await AC.load({ audio: { tracks: [{ blobKey: 'x' }] } }) === 0);
+    AC.remove('mo_aud_test');
+    check('AudioCache remove', !AC.has('mo_aud_test'));
+
+    /* ── AudioMixer : niveaux & fondus (logique pure) ── */
+    const Mix = M.AudioMixer;
+    check('mixer supported() = false sous jsdom (patron Studio)', Mix.supported() === false);
+    const tk = {
+        status: 'ready', start: 10, duration: 4, volume: 1,
+        fadeIn: 1, fadeOut: 1, muted: false
+    };
+    check('levelFor : hors fenêtre → 0',
+        Mix.levelFor(tk, 9.9) === 0 && Mix.levelFor(tk, 14.1) === 0);
+    check('levelFor : plein volume au milieu', Math.abs(Mix.levelFor(tk, 12) - 1) < 1e-9);
+    check('levelFor : fondu d’entrée à mi-chemin → 0,5',
+        Math.abs(Mix.levelFor(tk, 10.5) - 0.5) < 1e-9);
+    check('levelFor : fondu de sortie à mi-chemin → 0,5',
+        Math.abs(Mix.levelFor(tk, 13.5) - 0.5) < 1e-9);
+    check('levelFor : muette → 0', Mix.levelFor(Object.assign({}, tk, { muted: true }), 12) === 0);
+    check('levelFor : statut error → 0', Mix.levelFor(Object.assign({}, tk, { status: 'error' }), 12) === 0);
+    check('levelFor : masterVolume appliqué',
+        Math.abs(Mix.levelFor(tk, 12, { masterVolume: 0.5 }) - 0.5) < 1e-9);
+    check('levelFor : volume piste borné [0,2]',
+        Math.abs(Mix.levelFor(Object.assign({}, tk, { volume: 3 }), 12) - 2) < 1e-9);
+
+    /* ── layoutScene : ordre, écart, durées mesurées ── */
+    const lp = M.Director.normalize(fixtureRaw(), null);
+    const sc0 = lp.scenes[0];
+    const mkTrack = over => Object.assign({
+        id: M.Schema.uid('aud'), kind: 'narration', sceneId: sc0.id,
+        dialogueIndex: null, characterId: null, blobKey: null,
+        duration: 0, start: 0, volume: 1, fadeIn: 0.1, fadeOut: 0.1,
+        status: 'ready', error: null
+    }, over);
+    const tNarr = mkTrack({ duration: 3 });
+    const tRep1 = mkTrack({ kind: 'dialogue', dialogueIndex: 0, characterId: lp.characters[0].id, duration: 2 });
+    const tRep2 = mkTrack({ kind: 'dialogue', dialogueIndex: 1, characterId: lp.characters[1].id, duration: 4 });
+    lp.audio.tracks.push(tNarr, tRep1, tRep2);
+    Mix.layoutScene(lp, 0);
+    check('layout : narration en 0, répliques dans l’ordre',
+        tNarr.start === 0 && tRep1.start > 0 && tRep2.start > tRep1.start);
+    check('layout : aucun recouvrement (écart ≥ 0,25 s)',
+        tRep1.start >= tNarr.start + tNarr.duration &&
+        tRep2.start >= tRep1.start + tRep1.duration,
+        tNarr.start + '/' + tRep1.start + '/' + tRep2.start);
+    check('layout : durée de scène = fin audio mesurée',
+        Math.abs(sc0.duration - (tRep2.start + tRep2.duration)) < 1e-9 &&
+        sc0.durationSource === 'audio', sc0.duration);
+    check('layout : scene.dialogue[i].start/duration synchronisés',
+        sc0.dialogue[0].start === tRep1.start &&
+        sc0.dialogue[0].duration === 2);
+    const lp2 = M.Director.normalize(fixtureRaw(), null);
+    const longTrack = mkTrack({ sceneId: lp2.scenes[0].id, duration: 40 });
+    lp2.audio.tracks.push(longTrack);
+    Mix.layoutScene(lp2, 0);
+    check('layout : durée bornée à 30 s (limite schéma)',
+        lp2.scenes[0].duration === 30, lp2.scenes[0].duration);
+    const lp3 = M.Director.normalize(fixtureRaw(), null);
+    const sc3 = lp3.scenes[0];
+    const dur3 = sc3.duration;
+    const ok3 = mkTrack({ sceneId: sc3.id, duration: 3 });
+    const err3 = mkTrack({ sceneId: sc3.id, kind: 'dialogue', dialogueIndex: 0, status: 'error', duration: 2 });
+    lp3.audio.tracks.push(ok3, err3);
+    Mix.layoutScene(lp3, 0);
+    check('layout : piste en erreur ne décale pas les autres',
+        err3.start >= ok3.start + ok3.duration &&
+        Math.abs(sc3.duration - 3) < 1e-9, sc3.duration);
+    const lp4 = M.Director.normalize(fixtureRaw(), null);
+    const dur4 = lp4.scenes[0].duration;
+    lp4.audio.tracks.push(mkTrack({ sceneId: lp4.scenes[0].id, status: 'pending', duration: 5 }));
+    Mix.layoutScene(lp4, 0);
+    check('layout : aucune piste prête → durée éditoriale conservée',
+        lp4.scenes[0].duration === dur4 &&
+        lp4.scenes[0].durationSource === 'manual', lp4.scenes[0].duration);
+
+    /* ── Narrator : génération par scène ── */
+    const np = M.Director.normalize(fixtureRaw(), null);
+    const narrTrack = await M.Narrator.generateScene(np, 0);
+    check('narrator : piste prête après génération (mock)',
+        narrTrack.status === 'ready' && narrTrack.duration > 0, narrTrack.status);
+    check('narrator : blobKey en cache mémoire',
+        narrTrack.blobKey && AC.has(narrTrack.blobKey));
+    check('narrator : durée réelle mesurée (≈ 0,05 s × caractères)',
+        Math.abs(narrTrack.duration - Math.max(0.5, np.scenes[0].narration.length * 0.05)) < 0.01,
+        narrTrack.duration);
+    check('narrator : durée de scène recalée sur l’audio',
+        np.scenes[0].durationSource === 'audio' &&
+        np.scenes[0].duration >= narrTrack.duration,
+        np.scenes[0].duration);
+    check('narrator : sous-titres rebâtis sur les bornes réelles',
+        np.scenes[0].subtitleCues.length > 0 &&
+        np.scenes[0].subtitleCues[0].start >= 0 &&
+        Math.abs(np.scenes[0].subtitleCues[np.scenes[0].subtitleCues.length - 1].end -
+            (narrTrack.start + narrTrack.duration)) < 0.01);
+    const again = await M.Narrator.generateScene(np, 0);
+    check('narrator : régénération = même piste remplacée (indépendante)',
+        again.id === narrTrack.id &&
+        np.audio.tracks.filter(t => t.kind === 'narration').length === 1);
+    let msgNoNarr = '';
+    try {
+        const tmp = M.Director.normalize(fixtureRaw(), null);
+        tmp.scenes[0].narration = '';
+        await M.Narrator.generateScene(tmp, 0);
+    } catch (e) { msgNoNarr = e.message; }
+    check('narrator : scène sans narration → refus explicite',
+        /sans narration/.test(msgNoNarr), msgNoNarr);
+    np.scenes[0].narration = 'erreur volontaire';
+    const failed = await M.Narrator.generateScene(np, 0);
+    check('narrator : échec → statut error + message honnête',
+        failed.status === 'error' && /panne simulée/.test(failed.error), failed.error);
+    check('narrator : échec → durée précédente conservée (pas de simulation)',
+        failed.duration === narrTrack.duration &&
+        np.scenes[0].durationSource === 'audio', failed.duration);
+    np.scenes[0].narration = 'Nouvelle narration valide.';
+
+    /* ── Dialogue : répliques sans recouvrement ── */
+    const dp = M.Director.normalize(fixtureRaw(), null);
+    dp.scenes[0].dialogue.push({
+        characterId: dp.characters[1].id, text: 'Deuxième réplique du test.',
+        expression: 'joy', gesture: 'talk', start: null, duration: null
+    });
+    const rep1 = await M.Dialogue.generateReplica(dp, 0, 0);
+    const rep2 = await M.Dialogue.generateReplica(dp, 0, 1);
+    check('dialogue : deux pistes prêtes avec dialogueIndex',
+        rep1.status === 'ready' && rep2.status === 'ready' &&
+        rep1.dialogueIndex === 0 && rep2.dialogueIndex === 1);
+    check('dialogue : personnage rattaché (characterId)',
+        rep1.characterId === dp.characters[0].id, rep1.characterId);
+    check('dialogue : aucune superposition des répliques',
+        rep2.start >= rep1.start + rep1.duration,
+        rep1.start + '+' + rep1.duration + ' vs ' + rep2.start);
+    check('dialogue : start/duration écrits sur scene.dialogue',
+        dp.scenes[0].dialogue[0].start === rep1.start &&
+        dp.scenes[0].dialogue[0].duration === rep1.duration);
+    const dp2 = M.Director.normalize(fixtureRaw(), null);
+    dp2.scenes[0].dialogue[0].text = 'erreur volontaire';
+    dp2.scenes[0].dialogue.push({
+        characterId: dp2.characters[1].id, text: 'Réplique suivante, valide.',
+        expression: 'joy', gesture: 'talk', start: null, duration: null
+    });
+    const dFail = await M.Dialogue.generateReplica(dp2, 0, 0);
+    const dOk = await M.Dialogue.generateReplica(dp2, 0, 1);
+    check('dialogue : échec d’une réplique sans bloquer la suivante',
+        dFail.status === 'error' && dOk.status === 'ready',
+        dFail.status + '/' + dOk.status);
+
+    /* ── Sous-titres : découpage & conservation ── */
+    const Sub = M.Subtitles;
+    const longText = 'Le jeune entrepreneur traverse les difficultés du marché avec ' +
+        'une détermination exemplaire et une envie profonde de réussir malgré tout.';
+    const classic = Sub.splitClassic(longText);
+    check('classique : toutes les cues ≤ 42 caractères',
+        classic.length > 1 && classic.every(c => c.length <= 42),
+        Math.max.apply(null, classic.map(c => c.length)));
+    check('classique : couverture intégrale du texte',
+        classic.join(' ').replace(/\s+/g, ' ').trim() ===
+        longText.replace(/\s+/g, ' ').trim());
+    const overWord = 'supercalifragilisticexpialidocious et le reste';
+    check('classique : mot > 42 caractères découpé dans la limite',
+        Sub.splitClassic(overWord).every(c => c.length <= 42));
+    const social = Sub.splitSocial(longText);
+    check('social : groupes de 3 mots maximum',
+        social.every(c => c.split(' ').length <= 3) && social.length ===
+        Math.ceil(longText.split(/\s+/).length / 3),
+        social.length);
+    check('splitText : texte vide → []', Sub.splitText('', 'classic').length === 0);
+
+    const sp = M.Director.normalize(fixtureRaw(), null);
+    sp.subtitles.style = 'classic';
+    await M.Narrator.generateScene(sp, 0);
+    const cuesClassic = sp.scenes[0].subtitleCues.slice();
+    check('cues classiques nées des bornes audio réelles',
+        cuesClassic.length > 0 &&
+        cuesClassic.every(c => c.end > c.start && c.end <= sp.scenes[0].duration + 0.01));
+    sp.subtitles.style = 'social';
+    Sub.rebuildAll(sp);
+    const cuesSocial = sp.scenes[0].subtitleCues;
+    check('changement de style → découpage social (3 mots)',
+        cuesSocial.length >= cuesClassic.length &&
+        cuesSocial.every(c => c.text.split(' ').length <= 3),
+        cuesClassic.length + '→' + cuesSocial.length);
+    const firstCue = cuesSocial[0];
+    Sub.updateText(sp, 0, firstCue.id, 'Sous-titre édité à la main');
+    check('updateText : cue marquée manuelle',
+        sp.scenes[0].subtitleCues.some(c => c.id === firstCue.id && c.manual));
+    Sub.rebuildAll(sp);
+    check('édition manuelle conservée après rebâtissage',
+        sp.scenes[0].subtitleCues.some(c =>
+            c.manual && c.text === 'Sous-titre édité à la main'));
+    check('rebuildAll renvoie le total des cues',
+        Sub.rebuildAll(sp) === sp.scenes[0].subtitleCues.length);
+
+    /* ── Structure de la page & scripts ── */
+    ['mo-voice-scene', 'mo-voice-all', 'mo-voice-status', 'mo-track-list',
+        'mo-cue-list', 'mo-sub-style', 'mo-sub-enabled'
+    ].forEach(id => check('élément d\'interface présent : ' + id,
+        !!w.document.getElementById(id)));
+    check('scripts audio chargés avant main.js',
+        src.indexOf('./audio/voice-service.js') < src.indexOf('./main.js') &&
+        src.indexOf('./audio/narrator.js') < src.indexOf('./main.js') &&
+        src.indexOf('./audio/dialogue.js') < src.indexOf('./main.js') &&
+        src.indexOf('./audio/audio-mixer.js') < src.indexOf('./main.js') &&
+        src.indexOf('./audio/subtitles.js') < src.indexOf('./main.js') &&
+        src.indexOf('./storage/idb.js') < src.indexOf('./main.js'));
+    check('import map présente pour onnxruntime-web/wasm',
+        /type="importmap"/.test(src) && /onnxruntime-web\/wasm/.test(src));
+    check('Piper vendorisé (3 modules + licence)',
+        fs.existsSync(path.join(MOTION_DIR, 'vendor', 'piper', 'piper-tts-web.js')) &&
+        fs.existsSync(path.join(MOTION_DIR, 'vendor', 'piper', 'piper-o91UDS6e.js')) &&
+        fs.existsSync(path.join(MOTION_DIR, 'vendor', 'piper', 'voices_static-D_OtJDHM.js')) &&
+        fs.existsSync(path.join(MOTION_DIR, 'vendor', 'piper', 'LICENSE')));
+
+    /* ── Génération via l’interface (page réelle) ── */
+    const App5 = M.App;
+    App5.selectScene(0);
+    await new Promise(r => setTimeout(r, 30));
+    const voiceRes = await App5.generateVoiceScene();
+    check('bouton scène : génération → piste(s) prête(s)',
+        Array.isArray(voiceRes) && voiceRes.length >= 1 &&
+        voiceRes.every(t => t.status === 'ready'),
+        JSON.stringify(voiceRes && voiceRes.map(t => t.status)));
+    const trackRows = w.document.querySelectorAll('#mo-track-list .mo-track-row');
+    check('liste des pistes rendue (1 piste narrée)',
+        trackRows.length === 1 && trackRows[0].classList.contains('mo-status-ready'),
+        trackRows.length);
+    check('statut affiché : piste prête + fournisseur',
+        /prête/.test(w.document.getElementById('mo-voice-status').textContent) ||
+        /prête\(s\)/.test(w.document.getElementById('mo-voice-status').textContent),
+        w.document.getElementById('mo-voice-status').textContent);
+    const cueRows = w.document.querySelectorAll('#mo-cue-list .mo-cue-row');
+    check('cues affichées avec temps + saisie',
+        cueRows.length >= 1 && cueRows[0].querySelector('.mo-cue-text') &&
+        /→/.test(cueRows[0].querySelector('.mo-cue-time').textContent));
+    const cueInput = cueRows[0].querySelector('.mo-cue-text');
+    cueInput.value = 'Cue modifiée par le test.';
+    cueInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('édition de cue via l’UI → plan + badge manuel',
+        App5.state.plan.scenes[0].subtitleCues.some(c => c.manual &&
+            c.text === 'Cue modifiée par le test.') &&
+        w.document.querySelectorAll('#mo-cue-list .mo-cue-manual').length >= 1);
+    check('annuler disponible après édition de cue',
+        !w.document.getElementById('mo-undo').disabled);
+    w.document.getElementById('mo-undo').dispatchEvent(new w.Event('click', { bubbles: true }));
+
+    const styleSel = w.document.getElementById('mo-sub-style');
+    styleSel.value = 'classic';
+    styleSel.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('sélecteur style → plan.subtitles.style = classic',
+        App5.state.plan.subtitles.style === 'classic', App5.state.plan.subtitles.style);
+    const subChk = w.document.getElementById('mo-sub-enabled');
+    subChk.checked = false;
+    subChk.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('case à cocher → plan.subtitles.enabled = false',
+        App5.state.plan.subtitles.enabled === false);
+
+    /* Régénération puis suppression d’une piste via l’UI. */
+    const regenBtn = w.document.querySelector('#mo-track-list button[data-voice-action="regen"]');
+    check('bouton régénérer présent', !!regenBtn);
+    if (regenBtn) {
+        regenBtn.dispatchEvent(new w.Event('click', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 120));
+        check('régénération via l’UI → piste toujours prête',
+            w.document.querySelector('#mo-track-list .mo-status-ready') !== null);
+    }
+    const delBtn = w.document.querySelector('#mo-track-list button[data-voice-action="delete"]');
+    check('bouton supprimer présent', !!delBtn);
+    if (delBtn) {
+        delBtn.dispatchEvent(new w.Event('click', { bubbles: true }));
+        check('suppression → plus de piste ni de cue non manuelle',
+            w.document.querySelectorAll('#mo-track-list .mo-track-row').length === 0 &&
+            w.document.querySelectorAll('#mo-cue-list .mo-cue-row').length === 0);
+    }
+
+    /* Toutes les voix : narration scène 0 + 2 répliques scène 1 + narration
+       scènes… le plan de démo a narration sc0 & sc2, 2 répliques sc1. */
+    const allRes = await App5.generateVoiceAll();
+    check('toutes les voix : 4 segments générés et prêts',
+        Array.isArray(allRes) && allRes.length === 4 &&
+        allRes.every(t => t.status === 'ready'),
+        allRes && allRes.length + ':' + allRes.map(t => t.status).join(','));
+    check('scènes suivantes re-layoutées (durées audio)',
+        App5.state.plan.scenes.every(s => s.durationSource === 'audio'),
+        App5.state.plan.scenes.map(s => s.durationSource).join(','));
+
+    /* Échec visible dans l’UI : narration en erreur. */
+    App5.selectScene(0);
+    App5.state.plan.scenes[0].narration = 'erreur dans l’interface';
+    const uiFail = await App5.generateVoiceScene();
+    check('UI : échec affiché (statut error sur la piste)',
+        uiFail[0].status === 'error' &&
+        w.document.querySelector('#mo-track-list .mo-status-error') !== null);
+    check('UI : avertissement « en erreur » dans le statut',
+        /erreur/.test(w.document.getElementById('mo-voice-status').textContent),
+        w.document.getElementById('mo-voice-status').textContent);
+    App5.state.plan.scenes[0].narration = 'Kofi arpente les rues de Cotonou, plein d idées en tête.';
+
+    check('zéro erreur console après la section 12', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */

@@ -20,6 +20,9 @@
     const LAYER_TYPES = ['decor', 'character', 'object', 'shape', 'text', 'image'];
     const FPS = [24, 25, 30, 60];
     const NARRATION_MODES = ['narrator', 'dialogue'];
+    const SUBTITLE_STYLES = ['classic', 'social'];
+    const TRACK_KINDS = ['narration', 'dialogue', 'music', 'sfx', 'ambience'];
+    const TRACK_STATUSES = ['pending', 'ready', 'error'];
     const LIMITS = {
         SCENES_MAX: 40,
         CHARACTERS_MAX: 20,
@@ -47,6 +50,60 @@
             fps: 30,
             resolution: { w: 1080, h: 1920 }
         };
+    }
+
+    /* Bloc audio (§5 du contrat) : pistes vocales/musique du projet. */
+    function defaultAudio() {
+        return {
+            tracks: [],
+            music: { trackId: null, volume: 0.25, fadeInSeconds: 1.5, fadeOutSeconds: 2 },
+            masterVolume: 1
+        };
+    }
+
+    /* Préférences d'affichage des sous-titres (§1 du contrat). */
+    function defaultSubtitles() {
+        return {
+            enabled: true,
+            style: 'social',
+            fontFamily: 'Inter',
+            fontSize: 42,
+            color: '#ffffff',
+            background: 'rgba(0,0,0,0.55)',
+            position: 'bottom',
+            burnIn: true
+        };
+    }
+
+    /* Complète un plan sans jamais écraser l'existant : les projets sauvés
+       avant le Sprint 5 (sans audio/sous-titres) restent chargeables. */
+    function ensureProject(plan) {
+        if (!plan || typeof plan !== 'object') return plan;
+        if (!plan.audio || typeof plan.audio !== 'object' || !Array.isArray(plan.audio.tracks)) {
+            plan.audio = defaultAudio();
+        }
+        if (!plan.audio.music || typeof plan.audio.music !== 'object') {
+            plan.audio.music = defaultAudio().music;
+        }
+        if (typeof plan.audio.masterVolume !== 'number') plan.audio.masterVolume = 1;
+        if (!plan.subtitles || typeof plan.subtitles !== 'object') {
+            plan.subtitles = defaultSubtitles();
+        } else {
+            const def = defaultSubtitles();
+            Object.keys(def).forEach(k => {
+                if (plan.subtitles[k] == null) plan.subtitles[k] = def[k];
+            });
+            if (SUBTITLE_STYLES.indexOf(plan.subtitles.style) < 0) plan.subtitles.style = def.style;
+        }
+        if (!plan.assets || typeof plan.assets !== 'object') plan.assets = { audio: [] };
+        if (!Array.isArray(plan.assets.audio)) plan.assets.audio = [];
+        if (Array.isArray(plan.scenes)) {
+            plan.scenes.forEach(s => {
+                if (s && !Array.isArray(s.subtitleCues)) s.subtitleCues = [];
+                if (s && !s.durationSource) s.durationSource = 'manual';
+            });
+        }
+        return plan;
     }
 
     /* Validation stricte d'un plan complet. Renvoie { ok, errors[] }.
@@ -174,7 +231,8 @@
 
     M.Schema = {
         FORMATS, EXPRESSIONS, GESTURES, DECORS, TRANSITIONS, LAYER_TYPES,
-        FPS, NARRATION_MODES, LIMITS,
-        uid, defaultDirection, validatePlan, sceneDuration, totalDuration
+        FPS, NARRATION_MODES, SUBTITLE_STYLES, TRACK_KINDS, TRACK_STATUSES, LIMITS,
+        uid, defaultDirection, defaultAudio, defaultSubtitles, ensureProject,
+        validatePlan, sceneDuration, totalDuration
     };
 })();

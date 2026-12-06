@@ -1,0 +1,46 @@
+Piper TTS Web — fichiers vendorisés (LSV Motion Studio)
+==========================================================
+
+Provenance : npm @mintplex-labs/piper-tts-web v1.0.5
+  https://www.npmjs.com/package/@mintplex-labs/piper-tts-web
+  https://github.com/Mintplex-Labs/piper-tts-web
+Fichiers : dist/piper-tts-web.js, dist/piper-o91UDS6e.js,
+           dist/voices_static-D_OtJDHM.js (inchangés, vendorisés pour
+           fonctionner sans bundler ; chargés en import() différé).
+
+Licence : MIT (déclarée dans le package.json d'origine).
+
+Copyright (c) Mintplex Labs — see original package.
+
+----------------------------------------------------------------------
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------
+
+Dépendances chargées à l'exécution (réseau, NON vendorisées — modèles et
+binaires trop lourds pour le dépôt, téléchargés une fois puis cachés) :
+
+- onnxruntime-web 1.18.0 (cdnjs + jsdelivr) — inference ONNX
+- @diffusionstudio/piper-wasm 1.0.0 (jsdelivr) — phonémisation Piper
+- Modèles de voix HuggingFace diffusionstudio/piper-voices (OPFS)
+
+Aucune clé API, aucun secret : synthèse 100 % locale dans le navigateur.

@@ -546,3 +546,64 @@ textarea:focus, select:focus {
 .pr-char-del { width: 30px; height: 28px; }
 .pr-char-del .ms { font-size: 16px; }
 
+
+
+/* ── Voix & sous-titres (Sprint 5) ───────────────────────────────────── */
+.mo-voice-row { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.mo-voice-status {
+    font-size: 0.72rem; color: var(--mo-ink-dim);
+    margin-bottom: 0.5rem; line-height: 1.35;
+}
+.mo-voice-status.mo-warn { color: #fbbf24; }
+.mo-track-list {
+    display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.55rem;
+}
+.mo-track-row {
+    display: flex; align-items: center; gap: 0.4rem;
+    background: var(--mo-panel); border: 1px solid var(--mo-border);
+    border-radius: 8px; padding: 0.25rem 0.4rem;
+}
+.mo-track-name { flex: 1; font-size: 0.78rem; font-weight: 600; min-width: 0; }
+.mo-track-dur {
+    font-size: 0.7rem; color: var(--mo-ink-dim); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.mo-track-acts { display: inline-flex; gap: 0.15rem; }
+.mo-track-acts .mo-tbtn { width: 26px; height: 24px; }
+.mo-track-acts .mo-tbtn .ms { font-size: 15px; }
+.mo-status-ready .mo-track-dur { color: #34d399; }
+.mo-status-error { border-color: #7f1d1d; }
+.mo-status-error .mo-track-dur { color: #fca5a5; }
+.mo-sub-head { display: flex; gap: 0.6rem; align-items: flex-end; margin-bottom: 0.45rem; }
+.mo-sub-head .mo-field { flex: 1; }
+.mo-sub-enabled {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    font-size: 0.75rem; color: var(--mo-ink-dim); padding-bottom: 0.45rem;
+}
+.mo-cue-list {
+    display: flex; flex-direction: column; gap: 0.3rem;
+    max-height: 230px; overflow-y: auto;
+}
+.mo-cue-row {
+    display: flex; align-items: center; gap: 0.35rem;
+    background: var(--mo-panel); border: 1px solid var(--mo-border);
+    border-radius: 8px; padding: 0.25rem 0.4rem;
+}
+.mo-cue-time {
+    font-size: 0.66rem; color: var(--mo-ink-dim); white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.mo-cue-text {
+    flex: 1; min-width: 0; background: transparent;
+    border: 1px solid transparent; border-radius: 6px;
+    color: var(--mo-ink); padding: 0.2rem 0.35rem; font-size: 0.78rem;
+}
+.mo-cue-text:hover, .mo-cue-text:focus {
+    border-color: var(--mo-border); background: var(--mo-panel-2); outline: none;
+}
+.mo-cue-manual { border-color: var(--mo-accent); }
+.mo-cue-badge {
+    font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--mo-accent); border: 1px solid var(--mo-accent);
+    border-radius: 5px; padding: 0 0.25rem; white-space: nowrap;
+}
