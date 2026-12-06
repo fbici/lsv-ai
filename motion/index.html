@@ -25,7 +25,23 @@
             </div>
         </div>
         <div class="mo-topbar-right">
-            <span class="mo-badge">Sprint 3 · animation</span>
+            <span class="mo-badge">Sprint 4 · édition</span>
+            <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
+                title="Enregistrer le plan dans le navigateur">
+                <span class="ms">save</span> Enregistrer
+            </button>
+            <select id="mo-projects" class="mo-projects" aria-label="Projets enregistrés">
+                <option value="">Mes projets…</option>
+            </select>
+            <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-export"
+                title="Exporter le plan en JSON">
+                <span class="ms">download</span> Exporter
+            </button>
+            <label class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-import-label"
+                title="Importer un plan JSON">
+                <span class="ms">upload</span> Importer
+                <input type="file" id="mo-import" accept="application/json,.json" hidden>
+            </label>
         </div>
     </header>
 
@@ -92,6 +108,18 @@
                 <div class="mo-chars" id="mo-chars"></div>
                 <div class="mo-plan-meta" id="mo-plan-meta"></div>
             </div>
+
+            <div class="mo-card">
+                <div class="mo-card-title"><span class="ms">group</span> Personnages
+                    <span class="mo-count" id="mo-chars-count">0</span>
+                </div>
+                <div id="mo-chars-list">
+                    <div class="mo-empty">Aucun personnage.</div>
+                </div>
+                <button type="button" class="mo-btn mo-btn-ghost" id="mo-char-add">
+                    <span class="ms">person_add</span> Ajouter un personnage
+                </button>
+            </div>
         </section>
 
         <!-- ── Scène ────────────────────────────────────────────────── -->
@@ -108,6 +136,12 @@
             </div>
             <!-- ── Transport (Sprint 3) ──────────────────────────────── -->
             <div class="mo-transport" id="mo-transport">
+                <button type="button" class="mo-tbtn" id="mo-undo" title="Annuler" disabled>
+                    <span class="ms">undo</span>
+                </button>
+                <button type="button" class="mo-tbtn" id="mo-redo" title="Rétablir" disabled>
+                    <span class="ms">redo</span>
+                </button>
                 <button type="button" class="mo-tbtn" id="mo-play" title="Lecture / pause">
                     <span class="ms" id="mo-play-icon">play_circle</span>
                 </button>
@@ -121,6 +155,11 @@
                     <input type="checkbox" id="mo-loop"> Boucle
                 </label>
             </div>
+            <!-- ── Timeline des scènes (Sprint 4) ────────────────────── -->
+            <div class="mo-timeline" id="mo-timeline">
+                <div class="mo-tl-track" id="mo-tl-track"></div>
+                <div class="mo-tl-playhead" id="mo-tl-playhead"></div>
+            </div>
         </section>
 
         <!-- ── Scènes ───────────────────────────────────────────────── -->
@@ -128,9 +167,33 @@
             <div class="mo-card">
                 <div class="mo-card-title"><span class="ms">view_timeline</span> Scènes
                     <span class="mo-count" id="mo-scene-count">0</span>
+                    <span class="mo-scene-tools">
+                        <button type="button" class="mo-tbtn" id="mo-scene-add"
+                            title="Ajouter une scène après la scène active">
+                            <span class="ms">add</span>
+                        </button>
+                        <button type="button" class="mo-tbtn" id="mo-scene-up"
+                            title="Monter la scène active">
+                            <span class="ms">arrow_upward</span>
+                        </button>
+                        <button type="button" class="mo-tbtn" id="mo-scene-down"
+                            title="Descendre la scène active">
+                            <span class="ms">arrow_downward</span>
+                        </button>
+                        <button type="button" class="mo-tbtn" id="mo-scene-del"
+                            title="Supprimer la scène active">
+                            <span class="ms">delete</span>
+                        </button>
+                    </span>
                 </div>
                 <div class="mo-scene-list" id="mo-scene-list">
                     <div class="mo-empty">Aucune scène pour l'instant.</div>
+                </div>
+            </div>
+            <div class="mo-card" id="mo-props-card">
+                <div class="mo-card-title"><span class="ms">tune</span> Propriétés</div>
+                <div id="mo-props-body">
+                    <div class="mo-empty">Charge un plan pour éditer.</div>
                 </div>
             </div>
             <div class="mo-card">
@@ -151,6 +214,12 @@
     <script src="./anim/timeline.js"></script>
     <script src="./anim/transitions.js"></script>
     <script src="./anim/gestures.js"></script>
+    <script src="./core/history-manager.js"></script>
+    <script src="./storage/project-storage.js"></script>
+    <script src="./ui/scenes-panel.js"></script>
+    <script src="./ui/properties-panel.js"></script>
+    <script src="./ui/characters-panel.js"></script>
+    <script src="./ui/timeline-view.js"></script>
     <script src="./main.js"></script>
 </body>
 </html>

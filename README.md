@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.20.0
+# LSV.ai — Studio Viral v3.21.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2393,6 +2393,66 @@ aucun CDN d'animation.
 
 ---
 
+### 2.42 LSV Motion Studio — Sprint 4 : studio d'édition - v3.21.0
+
+**Objectif du sprint** : transformer la prévisualisation en studio
+d'édition — manipuler les scènes, les couches, les répliques et les
+personnages, avec annuler/rétablir et sauvegarde des projets.
+
+**Ce qui a été construit** :
+
+- **`motion/core/history-manager.js`** — annuler/rétablir par snapshots
+  JSON du plan (`seed/record/undo/redo`), pile bornée à 50, état courant
+  consultable ; boutons ↶ ↷ dans le transport (disabled tant que vide).
+- **`motion/storage/project-storage.js`** — sauvegarde localStorage
+  (`lsv4_motion_projects`, 20 projets max) : `save/load/list/remove` en
+  **copie JSON intégrale (aller-retour sans perte de champs)**,
+  `exportJson` (fichier) / `importJson` (parse + `validatePlan` strict,
+  jamais de plan cassé) ; les blobs audio viendront en IndexedDB au
+  Sprint 5.
+- **`motion/ui/scenes-panel.js`** — opérations du modèle `addAfter`
+  (scène vierge valide : titre, durée 4 s, décor abstract, ids
+  `mo_scn_`), `removeAt` (refuse la dernière scène), `move`
+  (réordonner) + rendu de la liste (mêmes classes que Sprint 2).
+- **`motion/ui/properties-panel.js`** — édition de la scène courante
+  (titre, durée 2–30 s, décor, transitions, narration), des **répliques**
+  (texte ≤ 500, personnage, expression, geste, ajout/suppression ;
+  changement de personnage → `rebuildScene`), et de la **couche
+  sélectionnée** (X, Y, échelle, opacité, visibilité).
+- **`motion/ui/characters-panel.js`** — personnages : nom, 4 couleurs de
+  palette (peau/cheveux/primaire/secondaire), voix, suppression (purge
+  des répliques pointant vers lui + régénération des couches), ajout
+  (`mo_chr_`), plancher d'un personnage minimum.
+- **`motion/ui/timeline-view.js`** — bande des scènes sous le transport :
+  segments **proportionnels aux durées**, scène active surlignée, tête de
+  lecture au temps réel, clic = seek.
+- **Sélection par clic** dans la scène (`closest('[data-layer]')`, fond
+  exclu) → panneau de propriétés ; toute mutation passe par
+  `App.mutate(libellé, fn)` : historique + reconstruction complète des
+  emplacements + panneaux, sans perdre la scène active.
+- **Barre d'outils** : Enregistrer, sélecteur « Mes projets… »
+  (ouverture), Exporter (JSON + téléchargement), Importer (fichier,
+  validé avant application) ; outils scène (ajouter / monter / descendre /
+  supprimer).
+- **`motion/svg/engine.js`** — extraction de `buildSceneLayers` +
+  `rebuildScene(plan, scène)` : régénère les couches d'une scène après
+  édition (dialogue → pose/expression, personnage renommé, etc.).
+- **`tests/motion.test.js`** — section 11 (**230 assertions** au
+  total) : history (bornes, pile, redo à vide), storage (aller-retour
+  intégral, export/import, refus), opérations de scènes, `rebuildScene`,
+  structure des panneaux, segments de timeline, clic-couche → édition X
+  → undo/redo, édition de réplique + undo, outils scène, personnages
+  (renommage/ajout/suppression + undo), sauvegarde bouton, état propre
+  après recharge, zéro erreur console.
+
+**Limites assumées** : sauvegarde locale (pas de sync cloud), export
+fichier manuel (pas d'auto-save), IndexedDB audio différé au Sprint 5.
+
+**Vérifié** : `npm test` **1634/1634** (7 suites : 78 + 471 + 304 + 179 +
+218 + 154 + **230**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -2772,7 +2832,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1577 assertions, 7 suites
+npm test                      # 1634 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -2848,7 +2908,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1577 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1634 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

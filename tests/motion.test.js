@@ -581,6 +581,234 @@ function fixtureRaw() {
     check('zéro erreur console après la section animation', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ════════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 11. ÉDITION & SAUVEGARDE (Sprint 4) ===');
+    const App4 = M.App;
+
+    /* Modules chargés */
+    check('modules d\'édition exposés',
+        ['HistoryManager', 'ProjectStorage', 'ScenesPanel', 'PropertiesPanel',
+            'CharactersPanel', 'TimelineView'
+        ].every(k => !!M[k]));
+
+    /* ── History Manager (unit) ── */
+    const Hist = M.HistoryManager;
+    const hm = Hist.create(3);
+    hm.seed({ v: 1 });
+    check('seed : ni annuler ni rétablir', !hm.canUndo && !hm.canRedo);
+    hm.record({ v: 2 });
+    hm.record({ v: 3 });
+    check('record : annuler disponible, rétablir non', hm.canUndo && !hm.canRedo);
+    const u1 = hm.undo();
+    check('undo revient à l\'état précédent', !!u1 && u1.v === 2 && hm.canRedo);
+    const u2 = hm.undo();
+    check('undo jusqu\'à la racine', !!u2 && u2.v === 1 && !hm.canUndo);
+    check('undo à vide → null', hm.undo() === null);
+    const r1 = hm.redo();
+    check('redo rétablit', !!r1 && r1.v === 2 && hm.canUndo);
+    const hm2 = Hist.create(2);
+    hm2.seed({ v: 0 });
+    [1, 2, 3, 4].forEach(v => hm2.record({ v }));
+    check('pile d\'annulation bornée', hm2.depth === 2, hm2.depth);
+    hm2.undo();
+    hm2.undo();
+    const rr = [hm2.redo(), hm2.redo(), hm2.redo()];
+    check('redo aboutit puis rend null à vide',
+        !!rr[0] && rr[0].v === 3 && !!rr[1] && rr[1].v === 4 && rr[2] === null);
+
+    /* ── Project Storage (unit) ── */
+    const St = M.ProjectStorage;
+    const basePlan = App4.state.plan;
+    St.remove(basePlan.id);
+    const saved = St.save(basePlan);
+    check('save renvoie une entrée', !!saved.id && saved.scenes === 3,
+        JSON.stringify(saved));
+    check('list contient le projet', St.list().some(e => e.id === saved.id));
+    const roundtrip = St.load(saved.id);
+    check('aller-retour JSON sans perte de champs',
+        !!roundtrip && JSON.stringify(roundtrip) === JSON.stringify(basePlan));
+    check('load inexistant → null', St.load('mo_prj_inexistant') === null);
+    const json = St.exportJson(basePlan);
+    check('exportJson réimportable', St.importJson(json).id === basePlan.id);
+    check('importJson refuse du JSON cassé', (() => {
+        try { St.importJson('{oops'); return false; }
+        catch (e) { return /illisible/.test(e.message); }
+    })());
+    check('importJson refuse un plan invalide', (() => {
+        try { St.importJson('{"title":"x"}'); return false; }
+        catch (e) { return /invalide/.test(e.message); }
+    })());
+    check('remove supprime l\'entrée',
+        St.remove(saved.id) && !St.list().some(e => e.id === saved.id));
+
+    /* ── ScenesPanel (unit) ── */
+    const Sp = M.ScenesPanel;
+    const p2 = JSON.parse(JSON.stringify(basePlan));
+    const added = Sp.addAfter(p2, 0);
+    check('addAfter insère après l\'index',
+        p2.scenes.length === 4 && p2.scenes[1].id === added.id);
+    const vp2 = M.Schema.validatePlan(p2);
+    check('plan avec nouvelle scène toujours valide', vp2.ok, vp2.errors.join(' | '));
+    check('removeAt refuse la dernière scène', (() => {
+        const p3 = JSON.parse(JSON.stringify(p2));
+        while (p3.scenes.length > 1) Sp.removeAt(p3, 0);
+        return Sp.removeAt(p3, 0) === false && p3.scenes.length === 1;
+    })());
+    check('move réordonne', (() => {
+        const p4 = JSON.parse(JSON.stringify(p2));
+        const first = p4.scenes[0].id;
+        const ok = Sp.move(p4, 0, 2);
+        return ok && p4.scenes[2].id === first && p4.scenes[0].id !== first;
+    })());
+    check('move hors limites refusé', !Sp.move(JSON.parse(JSON.stringify(p2)), 0, 99));
+
+    /* ── rebuildScene : la réplique pilote la couche ── */
+    planOk.scenes[0].dialogue[0].gesture = 'talk';
+    M.SVGEngine.rebuildScene(planOk, 0);
+    check('rebuildScene applique le geste de la réplique',
+        planOk.scenes[0].layers.some(l => l.pose === 'talk'));
+
+    /* ── Structure de la page ── */
+    check('panneaux d\'édition présents',
+        ['mo-props-body', 'mo-chars-list', 'mo-char-add', 'mo-tl-track',
+            'mo-tl-playhead', 'mo-save', 'mo-projects', 'mo-export', 'mo-import',
+            'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
+            'mo-scene-del'
+        ].every(id => !!w.document.getElementById(id)));
+    check('badge du sprint 4', /Sprint 4/.test(w.document.querySelector('.mo-badge').textContent));
+    check('scripts d\'édition chargés avant main.js',
+        src.indexOf('./core/history-manager.js') < src.indexOf('./main.js') &&
+        src.indexOf('./storage/project-storage.js') < src.indexOf('./main.js') &&
+        src.indexOf('./ui/scenes-panel.js') < src.indexOf('./main.js') &&
+        src.indexOf('./ui/timeline-view.js') < src.indexOf('./main.js'));
+
+    /* ── Timeline (vue) ── */
+    check('trois segments de timeline',
+        w.document.querySelectorAll('.mo-tl-seg').length === 3,
+        w.document.querySelectorAll('.mo-tl-seg').length);
+    check('segment actif unique',
+        w.document.querySelectorAll('.mo-tl-seg.active').length === 1);
+    const segEls = Array.from(w.document.querySelectorAll('.mo-tl-seg'));
+    const segSum = segEls.reduce((a, s) => a + parseFloat(s.style.flexBasis || '0'), 0);
+    check('segments proportionnels (somme = 100 %)',
+        Math.abs(segSum - 100) < 0.5, segSum.toFixed(2));
+
+    /* ── Sélection de couche + édition ── */
+    const layerEl = w.document.querySelector(
+        '.mo-scene-slot.active svg [data-layer]:not([data-layer="background"])');
+    check('couche cliquable présente', !!layerEl);
+    layerEl.dispatchEvent(new w.Event('click', { bubbles: true }));
+    const propsBody = w.document.getElementById('mo-props-body');
+    check('clic couche → section Couche affichée',
+        !!propsBody.querySelector('.pr-layer-name') &&
+        /Couche/.test(propsBody.textContent));
+    const selId = App4.state.selectedLayerId;
+    check('sélection mémorisée', !!selId);
+    const origX = M.PropertiesPanel.findLayer(App4.state.plan, selId).transform.x;
+    const xInput = w.document.getElementById('pr-x');
+    check('champ X présent et renseigné', !!xInput && Number(xInput.value) === origX,
+        xInput && xInput.value);
+    xInput.value = '321';
+    xInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    const layerAfter = M.PropertiesPanel.findLayer(App4.state.plan, selId);
+    check('position X modifiée dans le plan', layerAfter && layerAfter.transform.x === 321,
+        layerAfter && layerAfter.transform.x);
+    check('annuler disponible après édition',
+        !w.document.getElementById('mo-undo').disabled);
+    w.document.getElementById('mo-undo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    const layerUndo = M.PropertiesPanel.findLayer(App4.state.plan, selId);
+    check('undo restaure la position d\'origine',
+        !!layerUndo && layerUndo.transform.x === origX, layerUndo && layerUndo.transform.x);
+    w.document.getElementById('mo-redo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    const layerRedo = M.PropertiesPanel.findLayer(App4.state.plan, selId);
+    check('redo réapplique la modification',
+        !!layerRedo && layerRedo.transform.x === 321, layerRedo && layerRedo.transform.x);
+
+    /* ── Édition d'une réplique (scène 2) ── */
+    w.document.querySelector('.mo-scene-item[data-scene-index="1"]')
+        .dispatchEvent(new w.Event('click', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 30));
+    const dlgTexts = propsBody.querySelectorAll('.pr-dlg-text');
+    check('répliques de la scène 2 affichées', dlgTexts.length === 2, dlgTexts.length);
+    const originalText = App4.state.plan.scenes[1].dialogue[0].text;
+    if (dlgTexts[0]) {
+        dlgTexts[0].value = 'Texte modifié par le test.';
+        dlgTexts[0].dispatchEvent(new w.Event('change', { bubbles: true }));
+    }
+    check('réplique éditée dans le plan',
+        App4.state.plan.scenes[1].dialogue[0].text === 'Texte modifié par le test.',
+        App4.state.plan.scenes[1].dialogue[0].text);
+    w.document.getElementById('mo-undo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('undo restaure le texte de la réplique',
+        App4.state.plan.scenes[1].dialogue[0].text === originalText,
+        App4.state.plan.scenes[1].dialogue[0].text);
+
+    /* ── Outils scènes ── */
+    w.document.getElementById('mo-scene-add').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('ajout → 4 scènes et liste à jour',
+        App4.state.plan.scenes.length === 4 &&
+        w.document.querySelectorAll('.mo-scene-item').length === 4);
+    check('scène insérée après l\'active et sélectionnée',
+        App4.state.plan.scenes[App4.state.sceneIndex].title === 'Nouvelle scène' &&
+        App4.state.sceneIndex === 2, App4.state.sceneIndex);
+    w.document.getElementById('mo-scene-up').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('montée → la nouvelle scène est en index 1',
+        App4.state.plan.scenes[1].title === 'Nouvelle scène' &&
+        App4.state.sceneIndex === 1, App4.state.sceneIndex);
+    w.document.getElementById('mo-scene-down').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('descente → retour en index 2',
+        App4.state.plan.scenes[2].title === 'Nouvelle scène' &&
+        App4.state.sceneIndex === 2, App4.state.sceneIndex);
+    w.document.getElementById('mo-scene-del').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('suppression → 3 scènes', App4.state.plan.scenes.length === 3,
+        App4.state.plan.scenes.length);
+
+    /* ── Personnages ── */
+    check('deux lignes de personnages',
+        w.document.querySelectorAll('.pr-char-row').length === 2,
+        w.document.querySelectorAll('.pr-char-row').length);
+    const nameInput = w.document.querySelector('.pr-char-name');
+    nameInput.value = 'Kofi Édité';
+    nameInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('renommage appliqué au plan',
+        App4.state.plan.characters[0].name === 'Kofi Édité');
+    check('chips du plan mise à jour',
+        /Kofi Édité/.test(w.document.getElementById('mo-chars').textContent));
+    w.document.getElementById('mo-undo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('undo restaure le nom du personnage',
+        App4.state.plan.characters[0].name === 'Kofi');
+    w.document.getElementById('mo-char-add').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('ajout de personnage → 3',
+        App4.state.plan.characters.length === 3 &&
+        w.document.querySelectorAll('.pr-char-row').length === 3);
+    w.document.querySelectorAll('.pr-char-del')[2]
+        .dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('suppression de personnage → 2',
+        App4.state.plan.characters.length === 2);
+
+    /* ── Sauvegarde bouton ── */
+    St.remove(App4.state.plan.id);
+    w.document.getElementById('mo-save').dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('bouton Enregistrer → entrée en liste',
+        St.list().some(e => e.id === App4.state.plan.id));
+    check('selecteur de projets renseigné',
+        w.document.getElementById('mo-projects').options.length >= 2);
+    check('journal signale la sauvegarde', /enregistré/.test(
+        w.document.getElementById('mo-log').textContent));
+    St.remove(App4.state.plan.id);
+
+    /* Retour à la démo pour état propre */
+    w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 30));
+    check('recharge démo après édition → 3 scènes',
+        App4.state.plan.scenes.length === 3);
+    check('annuler/rétablir réinitialisés au chargement',
+        w.document.getElementById('mo-undo').disabled &&
+        w.document.getElementById('mo-redo').disabled);
+
+    check('zéro erreur console après la section édition', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +

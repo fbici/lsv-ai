@@ -92,7 +92,10 @@
         ]
     };
 
-    const state = { plan: null, sceneIndex: 0, tl: null, slots: [], scrubbing: false };
+    const state = {
+        plan: null, sceneIndex: 0, tl: null, slots: [], scrubbing: false,
+        selectedLayerId: null, history: null
+    };
 
     /* ── Journal ────────────────────────────────────────────────────────── */
     function log(msg, kind) {
@@ -136,6 +139,9 @@
         if (state.tl) state.tl.destroy();
         state.plan = plan;
         state.sceneIndex = 0;
+        state.selectedLayerId = null;
+        if (!state.history) state.history = M.HistoryManager.create();
+        state.history.seed(plan);
         state.slots = buildSlots(plan);
         state.tl = M.Timeline.create(plan);
         wireTimeline(state.tl);
@@ -143,9 +149,270 @@
         renderPlanCard(plan);
         renderSceneList(plan);
         renderScene(0, { instant: true });
+        renderPanels();
+        syncUndoButtons();
         log('Plan « ' + plan.name + ' » chargé (' + plan.scenes.length +
             ' scènes, ' + plan.characters.length + ' personnages) — ' + sourceLabel, 'ok');
         return true;
+    }
+
+    /* Contexte transmis aux panneaux d'édition. */
+    function ctx() {
+        return {
+            plan: state.plan,
+            sceneIndex: state.sceneIndex,
+            selectedLayerId: state.selectedLayerId,
+            tl: state.tl,
+            onChange: mutate,
+            onSeek: selectScene,
+            onSelect: selectScene
+        };
+    }
+
+    /* Mutation d'édition : applique, journalise (annuler/rétablir), rafraîchit. */
+    function mutate(label, fn) {
+        if (!state.plan) return false;
+        try {
+            fn(state.plan);
+        } catch (e) {
+            setError(e);
+            return false;
+        }
+        /* La sélection peut viser une couche détruite par la mutation. */
+        if (state.selectedLayerId &&
+            !M.PropertiesPanel.findLayer(state.plan, state.selectedLayerId)) {
+            state.selectedLayerId = null;
+        }
+        state.history.record(state.plan);
+        refreshAll();
+        log('Édition : ' + label, 'ok');
+        return true;
+    }
+
+    /* Reconstruit l'ensemble de l'UI après une mutation (conservant la
+       scène active et la sélection quand elles existent encore). */
+    function refreshAll() {
+        const plan = state.plan;
+        if (!plan) return;
+        if (state.sceneIndex >= plan.scenes.length) state.sceneIndex = plan.scenes.length - 1;
+        state.slots = buildSlots(plan);
+        /* Recrée la timeline sur la nouvelle durée (sans perdre la position). */
+        const keep = state.tl ? state.tl.time : 0;
+        if (state.tl) state.tl.destroy();
+        state.tl = M.Timeline.create(plan);
+        wireTimeline(state.tl);
+        state.tl.seek(Math.min(keep, state.tl.duration));
+        renderPlanCard(plan);
+        renderSceneList(plan);
+        showSlot(state.sceneIndex, { force: true, instant: true });
+        renderPanels();
+        syncTransport();
+        syncUndoButtons();
+    }
+
+    function renderPanels() {
+        M.PropertiesPanel.render(ctx());
+        M.CharactersPanel.render(ctx());
+        M.TimelineView.render(ctx());
+    }
+
+    function undo() {
+        if (!state.history) return false;
+        const prev = state.history.undo();
+        if (!prev) return false;
+        applyHistoryState(prev, 'Annuler');
+        return true;
+    }
+
+    function redo() {
+        if (!state.history) return false;
+        const next = state.history.redo();
+        if (!next) return false;
+        applyHistoryState(next, 'Rétablir');
+        return true;
+    }
+
+    function applyHistoryState(snapshot, label) {
+        state.plan = snapshot;
+        if (state.sceneIndex >= snapshot.scenes.length) state.sceneIndex = snapshot.scenes.length - 1;
+        if (state.selectedLayerId &&
+            !M.PropertiesPanel.findLayer(snapshot, state.selectedLayerId)) {
+            state.selectedLayerId = null;
+        }
+        refreshAll();
+        log(label + ' : ' + snapshot.scenes.length + ' scène(s)', 'ok');
+    }
+
+    function syncUndoButtons() {
+        const u = document.getElementById('mo-undo');
+        const r = document.getElementById('mo-redo');
+        if (u) u.disabled = !(state.history && state.history.canUndo);
+        if (r) r.disabled = !(state.history && state.history.canRedo);
+    }
+
+    /* Clic sur la scène (sélection de couche). */
+    function selectLayerFromEvent(e) {
+        const target = e.target && e.target.closest ? e.target.closest('[data-layer]') : null;
+        if (!target || target.getAttribute('data-layer') === 'background') {
+            state.selectedLayerId = null;
+        } else {
+            state.selectedLayerId = target.getAttribute('data-layer');
+        }
+        M.PropertiesPanel.render(ctx());
+    }
+
+    /* Sélection d'une scène (depuis la liste ou la timeline). */
+    function selectScene(i) {
+        const tl = state.tl;
+        if (tl) {
+            const seg = tl.segments[i];
+            if (seg) tl.seek(seg.start);
+        }
+        showSlot(i, { force: true });
+        M.PropertiesPanel.render(ctx());
+        M.TimelineView.update(ctx());
+    }
+
+    /* Outils scènes : ajouter / monter / descendre / supprimer. */
+    function wireSceneTools() {
+        const add = document.getElementById('mo-scene-add');
+        const up = document.getElementById('mo-scene-up');
+        const down = document.getElementById('mo-scene-down');
+        const del = document.getElementById('mo-scene-del');
+        if (add) add.addEventListener('click', () => {
+            mutate('ajout de scène', p => {
+                M.ScenesPanel.addAfter(p, state.sceneIndex);
+            });
+            /* Activer la scène insérée (juste après l'active). */
+            selectScene(Math.min(state.sceneIndex + 1, state.plan.scenes.length - 1));
+        });
+        if (up) up.addEventListener('click', () => {
+            const from = state.sceneIndex;
+            if (from <= 0) return;
+            mutate('montée de scène', p => { M.ScenesPanel.move(p, from, from - 1); });
+            selectScene(from - 1);
+        });
+        if (down) down.addEventListener('click', () => {
+            const from = state.sceneIndex;
+            if (from >= state.plan.scenes.length - 1) return;
+            mutate('descente de scène', p => { M.ScenesPanel.move(p, from, from + 1); });
+            selectScene(from + 1);
+        });
+        if (del) del.addEventListener('click', () => {
+            const at = state.sceneIndex;
+            if (state.plan.scenes.length <= 1) {
+                log('Impossible de supprimer : il faut au moins une scène.', 'error');
+                return;
+            }
+            mutate('suppression de scène', p => { M.ScenesPanel.removeAt(p, at); });
+            selectScene(Math.min(at, state.plan.scenes.length - 1));
+        });
+    }
+
+    /* Annuler / rétablir. */
+    function wireHistoryButtons() {
+        const u = document.getElementById('mo-undo');
+        const r = document.getElementById('mo-redo');
+        if (u) u.addEventListener('click', () => { undo(); });
+        if (r) r.addEventListener('click', () => { redo(); });
+    }
+
+    /* ── Sauvegarde / ouverture / échange (Sprint 4) ─────────────────────── */
+    function refreshProjectsSelect() {
+        const sel = document.getElementById('mo-projects');
+        if (!sel) return;
+        const current = sel.value;
+        sel.innerHTML = '';
+        const base = document.createElement('option');
+        base.value = '';
+        base.textContent = 'Mes projets…';
+        sel.appendChild(base);
+        M.ProjectStorage.list().forEach(p => {
+            const o = document.createElement('option');
+            o.value = p.id;
+            o.textContent = p.name + ' (' + p.scenes + ' s)';
+            sel.appendChild(o);
+        });
+        if (current) sel.value = current;
+    }
+
+    function saveProject() {
+        if (!state.plan) return false;
+        const v = M.Schema.validatePlan(state.plan);
+        if (!v.ok) {
+            log('Sauvegarde refusée : ' + v.errors[0], 'error');
+            return false;
+        }
+        try {
+            const entry = M.ProjectStorage.save(state.plan);
+            refreshProjectsSelect();
+            const sel = document.getElementById('mo-projects');
+            if (sel) sel.value = entry.id;
+            log('Projet « ' + entry.name + ' » enregistré (' + entry.scenes + ' scènes).', 'ok');
+            return true;
+        } catch (e) {
+            setError(e);
+            return false;
+        }
+    }
+
+    function openProject(id) {
+        const plan = M.ProjectStorage.load(id);
+        if (!plan) {
+            log('Projet introuvable.', 'error');
+            return false;
+        }
+        return setPlan(plan, 'projet enregistré');
+    }
+
+    function exportProject() {
+        if (!state.plan) return null;
+        try {
+            const json = M.ProjectStorage.exportJson(state.plan);
+            /* Téléchargement best-effort (jsdom n'a pas de Blob URL). */
+            try {
+                const blob = new Blob([json], { type: 'application/json' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = (state.plan.name || 'plan') + '.lsvmotion.json';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            } catch (e) { /* export texte seulement */ }
+            log('Plan exporté en JSON (' + json.length + ' octets).', 'ok');
+            return json;
+        } catch (e) {
+            setError(e);
+            return null;
+        }
+    }
+
+    function wireTopbar() {
+        const save = document.getElementById('mo-save');
+        const sel = document.getElementById('mo-projects');
+        const exp = document.getElementById('mo-export');
+        const imp = document.getElementById('mo-import');
+        if (save) save.addEventListener('click', saveProject);
+        if (sel) sel.addEventListener('change', () => {
+            if (sel.value) openProject(sel.value);
+        });
+        if (exp) exp.addEventListener('click', exportProject);
+        if (imp) imp.addEventListener('change', () => {
+            const file = imp.files && imp.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    const plan = M.ProjectStorage.importJson(String(reader.result));
+                    setPlan(plan, 'importé');
+                    log('Plan importé : « ' + plan.name + ' »', 'ok');
+                } catch (e) {
+                    setError(e);
+                }
+            };
+            reader.readAsText(file);
+        });
+        refreshProjectsSelect();
     }
 
     /* Rend TOUTES les scènes en emplacements empilés (une seule visible). */
@@ -269,44 +536,10 @@
     }
 
     function renderSceneList(plan) {
-        const list = document.getElementById('mo-scene-list');
-        document.getElementById('mo-scene-count').textContent = String(plan.scenes.length);
-        list.innerHTML = '';
-        plan.scenes.forEach((s, i) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'mo-scene-item' + (i === state.sceneIndex ? ' active' : '');
-            btn.setAttribute('data-scene-index', String(i));
-
-            const num = document.createElement('span');
-            num.className = 'mo-scene-num';
-            num.textContent = String(i + 1);
-
-            const body = document.createElement('div');
-            body.className = 'mo-scene-body';
-            const name = document.createElement('div');
-            name.className = 'mo-scene-name';
-            name.textContent = s.title;
-            const sub = document.createElement('div');
-            sub.className = 'mo-scene-sub';
-            const bits = [s.background.decor, Math.round(M.Schema.sceneDuration(s)) + ' s'];
-            if (s.dialogue.length) bits.push(s.dialogue.length + ' réplique' + (s.dialogue.length > 1 ? 's' : ''));
-            else if (s.narration) bits.push('narration');
-            sub.textContent = bits.join(' · ');
-            body.appendChild(name);
-            body.appendChild(sub);
-
-            btn.appendChild(num);
-            btn.appendChild(body);
-            btn.addEventListener('click', () => {
-                const tl = state.tl;
-                if (tl) {
-                    const seg = tl.segments[i];
-                    if (seg) tl.seek(seg.start);
-                }
-                showSlot(i, { force: true });
-            });
-            list.appendChild(btn);
+        M.ScenesPanel.render({
+            plan: plan,
+            sceneIndex: state.sceneIndex,
+            onSelect: selectScene
         });
     }
 
@@ -343,6 +576,7 @@
             syncTransport();
             const idx = tl.sceneAt(tl.time);
             if (idx >= 0 && idx !== state.sceneIndex) showSlot(idx);
+            M.TimelineView.update(ctx());
         });
         tl.on('state', () => syncTransport());
         tl.on('end', () => syncTransport());
@@ -414,9 +648,16 @@
         if (demo) demo.addEventListener('click', loadDemo);
         if (gen) gen.addEventListener('click', generate);
         wireTransport();
+        wireHistoryButtons();
+        wireSceneTools();
+        wireTopbar();
+        M.CharactersPanel.wireAdd(() => ctx());
+        const stage = document.getElementById('mo-stage');
+        if (stage) stage.addEventListener('click', selectLayerFromEvent);
         /* Rendu immédiat du plan de démonstration : le moteur est visible
            dès l'ouverture (aucune attente réseau). */
         loadDemo();
+        syncUndoButtons();
         log('Moteur SVG prêt : ' + M.Components.keys().length + ' composants, ' +
             M.Decorators.keys().length + ' décors, ' +
             M.Schema.EXPRESSIONS.length + ' expressions, ' +
@@ -425,7 +666,9 @@
 
     M.App = {
         state, DEMO_RAW, init, setPlan, renderScene, renderSceneList, buildSlots, showSlot,
-        directionFromForm, log, setError, loadDemo, generate, syncTransport
+        directionFromForm, log, setError, loadDemo, generate, syncTransport,
+        mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
+        saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons
     };
 
     if (document.readyState === 'loading') {

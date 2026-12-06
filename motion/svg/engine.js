@@ -231,54 +231,72 @@
         return isFinite(n) && n > 0 ? n : fb;
     }
 
-    /* Construit les couches de toutes les scènes à partir des métadonnées
-       du Directeur (`scene.elements`) + les dialogues en couches personnages. */
-    function buildLayers(plan) {
+    /* Construit les couches d'UNE scène à partir des métadonnées du
+       Directeur (`scene.elements`) + les dialogues en couches personnages. */
+    function buildSceneLayers(plan, scene) {
         const Sch = M.Schema;
+        const layers = [];
+        (scene.elements || []).forEach((e, i) => {
+            layers.push(layerFromElement(e, i, plan.characters));
+        });
+        /* Chaque personnage en dialogue devient une couche (s'il n'y est
+           pas déjà via elements) ; s'il y est déjà, la réplique pilote
+           son expression et son geste (celui qui parle s'exprime). */
+        (scene.dialogue || []).forEach(line => {
+            if (!line.characterId) return;
+            const existing = layers.find(l => l.refId === line.characterId);
+            if (existing) {
+                if (line.expression) existing.expression = line.expression;
+                if (line.gesture && line.gesture !== 'idle') existing.pose = line.gesture;
+                return;
+            }
+            layers.push({
+                id: Sch.uid('lay'),
+                name: (plan.characters.find(c => c.id === line.characterId) || {}).name || 'Personnage',
+                type: 'character',
+                refId: line.characterId,
+                visible: true, locked: false,
+                zIndex: 30 + layers.length,
+                transform: {
+                    x: 540, y: 1500, scale: 1, rotation: 0, opacity: 1,
+                    anchor: 'bottom-center'
+                },
+                size: { w: 260, h: 520 },
+                style: {},
+                text: null,
+                svgKey: 'character',
+                expression: line.expression || null,
+                pose: line.gesture || 'idle'
+            });
+        });
+        /* Un narrateur sans personnages : pas de couche forcée. */
+        scene.layers = layers;
+        return layers;
+    }
+
+    /* Reconstruit les couches d'une scène (édition Sprint 4 : un dialogue
+       ou un élément change → la scène est régénérée à neuf). */
+    function rebuildScene(plan, sceneRef) {
+        let scene = null;
+        if (typeof sceneRef === 'number') scene = plan.scenes[sceneRef];
+        else if (typeof sceneRef === 'string') scene = plan.scenes.find(s => s.id === sceneRef);
+        else scene = sceneRef;
+        if (!scene) return null;
+        buildSceneLayers(plan, scene);
+        return scene;
+    }
+
+    /* Construit les couches de toutes les scènes (idempotent). */
+    function buildLayers(plan) {
         plan.scenes.forEach(scene => {
             if (Array.isArray(scene.layers) && scene.layers.length) return;
-            const layers = [];
-            (scene.elements || []).forEach((e, i) => {
-                layers.push(layerFromElement(e, i, plan.characters));
-            });
-            /* Chaque personnage en dialogue devient une couche (s'il n'y est
-               pas déjà via elements) ; s'il y est déjà, la réplique pilote
-               son expression et son geste (celui qui parle s'exprime). */
-            (scene.dialogue || []).forEach(line => {
-                if (!line.characterId) return;
-                const existing = layers.find(l => l.refId === line.characterId);
-                if (existing) {
-                    if (line.expression) existing.expression = line.expression;
-                    if (line.gesture && line.gesture !== 'idle') existing.pose = line.gesture;
-                    return;
-                }
-                layers.push({
-                    id: Sch.uid('lay'),
-                    name: (plan.characters.find(c => c.id === line.characterId) || {}).name || 'Personnage',
-                    type: 'character',
-                    refId: line.characterId,
-                    visible: true, locked: false,
-                    zIndex: 30 + layers.length,
-                    transform: {
-                        x: 540, y: 1500, scale: 1, rotation: 0, opacity: 1,
-                        anchor: 'bottom-center'
-                    },
-                    size: { w: 260, h: 520 },
-                    style: {},
-                    text: null,
-                    svgKey: 'character',
-                    expression: line.expression || null,
-                    pose: line.gesture || 'idle'
-                });
-            });
-            /* Un narrateur sans personnages : pas de couche forcée. */
-            scene.layers = layers;
+            buildSceneLayers(plan, scene);
         });
         return plan;
     }
 
     M.SVGEngine = {
         NS, el, transformOf, frame, renderScene, renderLayer,
-        layerFromElement, buildLayers, findCharacter
+        layerFromElement, buildLayers, buildSceneLayers, rebuildScene, findCharacter
     };
 })();
