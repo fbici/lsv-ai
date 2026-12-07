@@ -114,6 +114,15 @@
         log(msg, 'error');
     }
 
+    /* Analytics best-effort (patron contact.js) : jamais bloquant. */
+    function track(event, props) {
+        try {
+            if (window.LSVAnalytics && typeof window.LSVAnalytics.track === 'function') {
+                window.LSVAnalytics.track(event, props);
+            }
+        } catch (e) { /* analytics absent : on continue */ }
+    }
+
     /* ── Rendu du plan ──────────────────────────────────────────────────── */
     function directionFromForm() {
         const g = id => {
@@ -138,6 +147,9 @@
         }
         M.SVGEngine.buildLayers(plan);
         if (state.tl) state.tl.destroy();
+        /* Nouveau projet : pool audio d'export jeté (éléments liés à l'ancien
+           graphe — createMediaElementSource n'appelle qu'une fois par élément). */
+        if (M.Exporter) M.Exporter.reset();
         state.plan = plan;
         state.sceneIndex = 0;
         state.selectedLayerId = null;
@@ -400,16 +412,41 @@
         }
     }
 
+    /* ── Export vidéo (Sprint 6) ─────────────────────────────────────────── */
+    /* Ouvre la boîte d'export en lui passant un stage « vivant » : les
+       getters évitent une référence périmée si l'UI est reconstruite. */
+    function videoExport() {
+        if (!state.plan) {
+            log('Charge un plan avant d’exporter la vidéo.', 'error');
+            return false;
+        }
+        if (M.Exporter && M.Exporter.isRunning()) return false;
+        if (!state.slots.length) state.slots = buildSlots(state.plan);
+        const stage = {
+            slots: () => state.slots,
+            tl: () => state.tl,
+            show: (i, o) => showSlot(i, o)
+        };
+        return M.ExportDialog.open({
+            plan: state.plan,
+            stage: stage,
+            log: log,
+            track: track
+        });
+    }
+
     function wireTopbar() {
         const save = document.getElementById('mo-save');
         const sel = document.getElementById('mo-projects');
         const exp = document.getElementById('mo-export');
+        const expVid = document.getElementById('mo-export-video');
         const imp = document.getElementById('mo-import');
         if (save) save.addEventListener('click', saveProject);
         if (sel) sel.addEventListener('change', () => {
             if (sel.value) openProject(sel.value);
         });
         if (exp) exp.addEventListener('click', exportProject);
+        if (expVid) expVid.addEventListener('click', videoExport);
         if (imp) imp.addEventListener('change', () => {
             const file = imp.files && imp.files[0];
             if (!file) return;
@@ -600,20 +637,22 @@
         const stop = document.getElementById('mo-stop');
         const seek = document.getElementById('mo-seek');
         const loop = document.getElementById('mo-loop');
+        /* Pendant un export, l'horloge appartient à l'exporteur. */
+        const busy = () => !!(M.Exporter && M.Exporter.isRunning());
         if (play) play.addEventListener('click', () => {
-            if (!state.tl) return;
+            if (!state.tl || busy()) return;
             state.tl.toggle();
             syncTransport();
         });
         if (stop) stop.addEventListener('click', () => {
-            if (!state.tl) return;
+            if (!state.tl || busy()) return;
             state.tl.stop();
             showSlot(0, { force: true });
             syncTransport();
         });
         if (seek) {
             seek.addEventListener('input', () => {
-                if (!state.tl) return;
+                if (!state.tl || busy()) return;
                 state.scrubbing = true;
                 state.tl.seek(Number(seek.value));
                 syncTransport();
@@ -947,7 +986,7 @@
         directionFromForm, log, setError, loadDemo, generate, syncTransport,
         mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
         saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
-        renderVoice, trackLabel, generateVoiceScene, generateVoiceAll
+        renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track
     };
 
     if (document.readyState === 'loading') {

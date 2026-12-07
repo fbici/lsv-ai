@@ -189,8 +189,30 @@
             } catch (e) { return null; }
             src.connect(gain);
             try { gain.connect(ctx.destination); } catch (e) {}
+            if (this._dest) { try { gain.connect(this._dest); } catch (e) {} }
             this._nodes.set(trackId, { src: src, gain: gain });
             return gain;
+        },
+
+        /* Bus d'export (Sprint 6) : les mêmes gains que l'aperçu, en plus
+           de la sortie haut-parleur, alimentent une MediaStreamDestination —
+           sans quoi le flux d'export serait silencieux. */
+        connectExport() {
+            const dest = this.streamDestination();
+            if (!dest) return null;
+            for (const node of this._nodes.values()) {
+                try { node.gain.connect(dest); } catch (e) { /* déjà branché */ }
+            }
+            return dest;
+        },
+
+        /* Retire les gains du bus d'export (la sortie aperçu reste). */
+        disconnectExport() {
+            const dest = this._dest;
+            if (!dest) return;
+            for (const node of this._nodes.values()) {
+                try { node.gain.disconnect(dest); } catch (e) { /* pas branché */ }
+            }
         },
 
         setLevel(trackId, volume) {

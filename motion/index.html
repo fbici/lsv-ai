@@ -35,7 +35,7 @@
             </div>
         </div>
         <div class="mo-topbar-right">
-            <span class="mo-badge">Sprint 5 · voix</span>
+            <span class="mo-badge">Sprint 6 · export</span>
             <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
                 title="Enregistrer le plan dans le navigateur">
                 <span class="ms">save</span> Enregistrer
@@ -43,6 +43,10 @@
             <select id="mo-projects" class="mo-projects" aria-label="Projets enregistrés">
                 <option value="">Mes projets…</option>
             </select>
+            <button type="button" class="mo-btn mo-btn-primary mo-btn-sm" id="mo-export-video"
+                title="Exporter la vidéo (MP4 ou WebM, encodage temps réel)">
+                <span class="ms">movie</span> Exporter la vidéo
+            </button>
             <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-export"
                 title="Exporter le plan en JSON">
                 <span class="ms">download</span> Exporter
@@ -267,6 +271,10 @@
     <script src="./ui/properties-panel.js"></script>
     <script src="./ui/characters-panel.js"></script>
     <script src="./ui/timeline-view.js"></script>
+    <script src="./render/capability.js"></script>
+    <script src="./render/svg-to-canvas.js"></script>
+    <script src="./render/exporter.js"></script>
+    <script src="./ui/export-dialog.js"></script>
     <script src="./main.js"></script>
 </body>
 </html>

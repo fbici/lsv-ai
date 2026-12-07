@@ -675,7 +675,7 @@ function fixtureRaw() {
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
-    check('badge du sprint 5', /Sprint 5/.test(w.document.querySelector('.mo-badge').textContent));
+    check('badge du sprint 6', /Sprint 6/.test(w.document.querySelector('.mo-badge').textContent));
     check('scripts d\'édition chargés avant main.js',
         src.indexOf('./core/history-manager.js') < src.indexOf('./main.js') &&
         src.indexOf('./storage/project-storage.js') < src.indexOf('./main.js') &&
@@ -1207,6 +1207,210 @@ function fixtureRaw() {
     App5.state.plan.scenes[0].narration = 'Kofi arpente les rues de Cotonou, plein d idées en tête.';
 
     check('zéro erreur console après la section 12', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ══════════════════════════════════════════════════════════════════════
+       13. EXPORT VIDÉO (Sprint 6)
+       ═══════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 13. EXPORT VIDÉO (Sprint 6) ===');
+    const Cap = M.Capability;
+    const Exporter = M.Exporter;
+    const plan13 = M.Director.normalize(fixtureRaw(), null);
+    const stage13 = { slots: () => [], tl: () => null, show: () => {} };
+
+    /* ── Capability : honnête sous jsdom (patron Studio) ── */
+    Cap.reset();
+    const caps = Cap.detect();
+    check('capability : détection sans exception sous jsdom',
+        caps && typeof caps === 'object');
+    check('capability : capture canvas absente ici', caps.canvasCapture === false);
+    check('capability : aucun mime d’enregistrement sous jsdom',
+        caps.bestMime === null && caps.bestExt === null && caps.recordingMimes.length === 0);
+    check('capability : non exportable sous jsdom', caps.supported === false);
+    check('capability : bloquant français sans jargon',
+        caps.blockers.length > 0 && /canvas|dessin/.test(caps.blockers[0]) &&
+        !/undefined|TypeError|http|Error:/.test(caps.blockers[0]), caps.blockers[0]);
+    check('capability : avertissement d’enregistrement honnête',
+        caps.warnings.some(x => /enregistrement/.test(x)), caps.warnings.join(' | '));
+    check('capability : summary() honnête',
+        Cap.summary().exportable === false && Cap.summary().format === 'export indisponible');
+    check('capability : candidats MP4 d’abord, extension = conteneur réel',
+        Cap.MIME_CANDIDATES[0].ext === 'mp4' &&
+        Cap.MIME_CANDIDATES.every(c => c.ext === c.mime.split(';')[0].split('/')[1]));
+
+    /* ── Faux navigateur capable : stubs MediaRecorder + captureStream ── */
+    const origMR = w.MediaRecorder;
+    function FakeMR() {}
+    FakeMR.isTypeSupported = m => /mp4/.test(m);
+    w.MediaRecorder = FakeMR;
+    w.HTMLCanvasElement.prototype.captureStream = function () {
+        return { getVideoTracks: () => [], getAudioTracks: () => [], getTracks: () => [] };
+    };
+    Cap.reset();
+    const caps2 = Cap.detect();
+    check('capability : exportable dès que le navigateur le sait (MP4)',
+        caps2.canvasCapture === true && caps2.bestExt === 'mp4' &&
+        caps2.supported === true, caps2.bestLabel);
+    check('capability : aucun avertissement WebM quand le MP4 est là',
+        !caps2.warnings.some(x => /WebM/.test(x)));
+    check('preflight : OK sur navigateur capable + plan valide',
+        Exporter.preflight(plan13, stage13) === null,
+        Exporter.preflight(plan13, stage13));
+    FakeMR.isTypeSupported = m => /webm/.test(m);
+    Cap.reset();
+    const caps3 = Cap.detect();
+    check('capability : repli WebM assumé (jamais de faux renommage)',
+        caps3.bestExt === 'webm' && caps3.warnings.some(x => /WebM/.test(x)));
+    FakeMR.isTypeSupported = () => false;
+    Cap.reset();
+    const caps4 = Cap.detect();
+    check('capability : aucun mime → export désactivé, message honnête',
+        caps4.bestMime === null && caps4.supported === false &&
+        caps4.warnings.some(x => /enregistrement/.test(x)));
+
+    /* ── preflight sous jsdom réel (après restauration) ── */
+    if (origMR === undefined) delete w.MediaRecorder;
+    else w.MediaRecorder = origMR;
+    delete w.HTMLCanvasElement.prototype.captureStream;
+    Cap.reset();
+    check('preflight : aucun plan → message français',
+        /Aucun plan/.test(Exporter.preflight(null, stage13)));
+    check('preflight : plan sans scène refusé',
+        /Aucun plan/.test(Exporter.preflight({ name: 'x', scenes: [] }, stage13)));
+    check('preflight : aperçu absent → message recharge',
+        /aperçu|recharge/i.test(Exporter.preflight(plan13, null)));
+    check('preflight : navigateur incapable → message dessin',
+        /dessin/.test(Exporter.preflight(plan13, stage13)),
+        Exporter.preflight(plan13, stage13));
+
+    /* ── export : refus propre, aucune simulation ── */
+    const er13 = await Exporter.export(plan13, null, stage13);
+    check('export : refusé proprement sous jsdom (aucune exception)',
+        er13 && er13.ok === false && /dessin|enregistrement/.test(er13.error || ''),
+        er13 && er13.error);
+    check('export : isRunning reste faux après échec', Exporter.isRunning() === false);
+    check('export : annulation avant lancement sans effet',
+        (Exporter.cancel(), true));
+    check('export : durée du plan calculée', Exporter.durationOf(plan13) > 0 &&
+        Exporter.durationOf(null) === 0);
+    check('export : résolution par défaut du plan',
+        Exporter.resolutionOf(plan13).w === 1080 && Exporter.resolutionOf(plan13).h === 1920);
+    check('export : résolution bornée au Full HD (3840×2160 → 1920×1080)',
+        (() => {
+            const r = Exporter.resolutionOf({ direction: { resolution: { w: 3840, h: 2160 } } });
+            return r.w === 1920 && r.h === 1080;
+        })());
+    check('export : débit borné (élevé ≈ 0,12 bit/pixel/image)',
+        Exporter.bitrateFor({ w: 1080, h: 1920 }, 30, 'high') === 7464960 &&
+        Exporter.bitrateFor({ w: 1080, h: 1920 }, 30, 'low') === 1866240);
+
+    /* Canvas 2D absent (jsdom) avec capacités faussées : échec honnête. */
+    FakeMR.isTypeSupported = () => true;
+    w.MediaRecorder = FakeMR;
+    w.HTMLCanvasElement.prototype.captureStream = function () {
+        return { getVideoTracks: () => [], getAudioTracks: () => [], getTracks: () => [] };
+    };
+    Cap.reset();
+    const er13b = await Exporter.export(plan13, null, stage13);
+    check('export : canvas 2D absent → échec honnête, jamais d’exception',
+        er13b && er13b.ok === false && /Canvas/.test(er13b.error || ''),
+        er13b && er13b.error);
+    check('export : isRunning faux après échec canvas', Exporter.isRunning() === false);
+    if (origMR === undefined) delete w.MediaRecorder;
+    else w.MediaRecorder = origMR;
+    delete w.HTMLCanvasElement.prototype.captureStream;
+    Cap.reset();
+
+    /* ── svg-to-canvas : logique pure ── */
+    const SVGC = M.SVGToCanvas;
+    const segs13 = [
+        { index: 0, start: 0, end: 4, duration: 4 },
+        { index: 1, start: 4, end: 9, duration: 5 }
+    ];
+    check('svg-to-canvas : scène à l’instant t (bornes)',
+        SVGC.sceneIndexAt(segs13, 0) === 0 && SVGC.sceneIndexAt(segs13, 3.9) === 0 &&
+        SVGC.sceneIndexAt(segs13, 4) === 1 && SVGC.sceneIndexAt(segs13, 9) === 1 &&
+        SVGC.sceneIndexAt(segs13, -5) === 0 && SVGC.sceneIndexAt([], 1) === -1);
+    check('svg-to-canvas : parseTransform matrice GSAP',
+        SVGC.parseTransform('matrix(1, 0, 0, 1, 50, 25)').join(',') === '1,0,0,1,50,25');
+    check('svg-to-canvas : parseTransform vide/none/illisible → identité',
+        SVGC.parseTransform('').join(',') === '1,0,0,1,0,0' &&
+        SVGC.parseTransform('none').join(',') === '1,0,0,1,0,0' &&
+        SVGC.parseTransform('rotate(45deg)').join(',') === '1,0,0,1,0,0');
+    const boxFull = SVGC.contain(1080, 1920, 1080, 1920);
+    check('svg-to-canvas : plein cadre à taille identique',
+        boxFull.dx === 0 && boxFull.dy === 0 && boxFull.dw === 1080 && boxFull.dh === 1920);
+    const boxWide = SVGC.contain(1920, 1080, 1080, 1920);
+    check('svg-to-canvas : letterbox (16:9 dans 9:16)',
+        Math.abs(boxWide.dw - 1080) < 0.01 && boxWide.dy > 0 && Math.abs(boxWide.dx) < 0.01,
+        JSON.stringify(boxWide));
+    const calls13 = [];
+    const mockCtx = {
+        save() { calls13.push('save'); },
+        setTransform() { calls13.push(['setTransform'].concat([].slice.call(arguments))); },
+        drawImage() { calls13.push(['drawImage'].concat([].slice.call(arguments).slice(1))); },
+        restore() { calls13.push('restore'); }
+    };
+    check('svg-to-canvas : drawFrame appelle le ctx (mock, pas de canvas réel)',
+        SVGC.drawFrame(mockCtx, { fake: true }, boxFull, [1, 0, 0, 1, 10, 20]) === true &&
+        calls13[0] === 'save' &&
+        calls13[1].join(',') === 'setTransform,1,0,0,1,10,20' &&
+        calls13[2][0] === 'drawImage' &&
+        calls13[calls13.length - 1] === 'restore');
+    const sceneCue = { subtitleCues: [{ id: 'c1', start: 1, end: 3, text: 'Bonjour' }] };
+    check('svg-to-canvas : cueAt dans la fenêtre',
+        SVGC.cueAt(sceneCue, 2) && SVGC.cueAt(sceneCue, 2).text === 'Bonjour');
+    check('svg-to-canvas : cueAt hors fenêtre / bornes',
+        SVGC.cueAt(sceneCue, 0.5) === null && SVGC.cueAt(sceneCue, 3) === null &&
+        SVGC.cueAt(sceneCue, 4) === null && SVGC.cueAt(null, 1) === null);
+
+    /* ── Mixeur : bus d'export honnête sous jsdom ── */
+    check('mixer : connectExport sans AudioContext → null (aucune exception)',
+        M.AudioMixer.connectExport() === null);
+    check('mixer : disconnectExport sans effet sous jsdom',
+        (M.AudioMixer.disconnectExport(), true));
+
+    /* ── Intégration : index.html + modules ── */
+    const html6 = fs.readFileSync(MOTION_HTML, 'utf8');
+    check('index : bouton « Exporter la vidéo » présent', /id="mo-export-video"/.test(html6));
+    check('index : badge Sprint 6', /Sprint 6/.test(html6));
+    const order6 = ['render/capability.js', 'render/svg-to-canvas.js',
+        'render/exporter.js', 'ui/export-dialog.js', 'main.js']
+        .map(s => html6.indexOf(s));
+    check('index : scripts export chargés dans l’ordre avant main.js',
+        order6.every(i => i >= 0) && order6.every((v, i) => i === 0 || v > order6[i - 1]),
+        order6.join(','));
+    check('export-dialog : module exposé et fermé',
+        !!M.ExportDialog && typeof M.ExportDialog.open === 'function' &&
+        M.ExportDialog.isOpen() === false);
+
+    /* ── Boîte d'export dans l'UI (jsdom : preflight bloque, honnêtement) ── */
+    const vidBtn = w.document.getElementById('mo-export-video');
+    check('index : bouton export vidéo câblé', !!vidBtn);
+    const opened13 = App5.videoExport();
+    const dlg13 = w.document.getElementById('mo-export-dialog');
+    check('dialog : ouverture depuis le bouton (plan de démo)',
+        opened13 === true && !!dlg13);
+    check('dialog : résumé honnête « indisponible » sous jsdom',
+        dlg13 && /indisponible/i.test(
+            dlg13.querySelector('#mo-export-summary').textContent),
+        dlg13 && dlg13.querySelector('#mo-export-summary').textContent);
+    check('dialog : message de préflight français (aucun jargon)',
+        dlg13 && /dessin/.test(dlg13.querySelector('#mo-export-message').textContent) &&
+        !/undefined|TypeError/.test(dlg13.querySelector('#mo-export-message').textContent));
+    check('dialog : démarrage désactivé tant que le navigateur ne peut pas exporter',
+        dlg13 && dlg13.querySelector('#mo-export-start').disabled === true);
+    check('dialog : double ouverture refusée', App5.videoExport() === false);
+    if (dlg13) dlg13.querySelector('#mo-export-close').click();
+    check('dialog : fermeture propre',
+        w.document.getElementById('mo-export-dialog') === null &&
+        M.ExportDialog.isOpen() === false);
+    check('dialog : réouverture possible après fermeture',
+        App5.videoExport() === true &&
+        !!w.document.getElementById('mo-export-dialog'));
+    if (M.ExportDialog.isOpen()) M.ExportDialog.close();
+
+    check('zéro erreur console après la section 13', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */

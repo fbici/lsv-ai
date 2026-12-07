@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.22.0
+# LSV.ai — Studio Viral v3.23.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2531,6 +2531,72 @@ Chrome (modèle téléchargé, WAV mesuré, écoute).
 
 ---
 
+### 2.44 LSV Motion Studio — Sprint 6 : export vidéo & non-régression - v3.23.0
+
+**Objectif du sprint** : exporter le plan en **vrai fichier vidéo** (MP4 ou
+WebM), en temps réel, avec les voix mixées et les sous-titres incrustés —
+puis prouver qu'aucune des 6 suites historiques n'a cassé.
+
+**Choix d'export (déjà validés par l'audit §5-7, jamais de FFmpeg.wasm)** :
+`canvas.captureStream(fps)` + `MediaRecorder`, la timeline de l'aperçu
+rejouée en temps réel (un seul moteur de temps aperçu/export),
+rasterisation du SVG vivant à chaque frame. MP4/H.264+AAC si le navigateur
+le sait, sinon WebM — l'extension suit **toujours le conteneur réel**
+(jamais de faux renommage). 30 s de vidéo ≈ 30 s d'export : prix assumé de
+zéro dépendance (GitHub Pages sans COOP/COEP → pas de SharedArrayBuffer).
+
+**Ce qui a été construit** :
+
+- **`motion/render/capability.js`** — détection honnête (patron Studio) :
+  capture canvas, MediaRecorder, codecs, `bestMime/bestExt/bestLabel`,
+  messages français sans jargon sous jsdom ; `summary()` affiche le format
+  **réellement** produit (ou « export indisponible »).
+- **`motion/render/svg-to-canvas.js`** — sélection de scène à l'instant t,
+  encodage de la transform GSAP du slot, boîte « meet » (letterbox), cue de
+  sous-titre actif : **logique pure testée sous jsdom** ; rasterisation
+  réelle (SVG sérialisé → image → `drawFrame`) réservée au navigateur.
+- **`motion/render/exporter.js`** — contrats `preflight(plan, stage) →
+  message|null` et `export(plan, onProgress, stage) → {blob, ext, mime,
+  duration}` (mêmes noms que le Studio) ; boucle **timer** (pas de rAF gelé
+  en arrière-plan), annulation propre, résolution bornée au Full HD, débit
+  ~0,12 bit/pixel/image (qualité élevée/standard), pool d'`<audio>`
+  réutilisé (`createMediaElementSource` n'appelle qu'une fois par élément),
+  synchro audio par **fenêtres mesurées** + niveaux/fondus du mixer,
+  sous-titres dessinés dans le canvas, une seule session à la fois, échecs
+  en messages honnêtes (aucune exception propagée).
+- **`motion/audio/audio-mixer.js`** — bus d'export `connectExport()` /
+  `disconnectExport()` : les mêmes gains que l'aperçu alimentent la
+  `MediaStreamDestination` (sans quoi le fichier serait silencieux).
+- **`motion/ui/export-dialog.js`** — boîte modale : résumé honnête
+  (format/résolution/fps/durée), preflight **bloquant le démarrage** si le
+  navigateur ne peut pas exporter, qualité, barre de progression,
+  annulation, téléchargement automatique + lien manuel, événement
+  `motion_export_completed` via `LSVAnalytics` (no-op si absent).
+- **Interface** : bouton « Exporter la vidéo » dans la barre haute,
+  transport neutralisé pendant l'export (l'horloge appartient à
+  l'exporteur), badge Sprint 6.
+- **`tests/motion.test.js`** — section 13 (**366 assertions** au total) :
+  capability sous jsdom + faux navigateur (MP4 / WebM / aucun mime),
+  preflight (plan absent, sans scène, aperçu absent, navigateur incapable),
+  refus d'export sans exception, résolution/débit bornés, svg-to-canvas
+  (scènes, matrice, letterbox, `cueAt`, `drawFrame` sur ctx mock), mixeur
+  sans AudioContext, structure scripts/bouton, boîte d'export (ouverture,
+  message, démarrage désactivé, double ouverture, fermeture, réouverture),
+  zéro erreur console.
+
+**Limites assumées** : export temps réel uniquement (pas d'accélération) ;
+l'onglet doit rester visible pour que gestes et transitions GSAP
+s'animent (rAF de l'aperçu) — la boucle d'encodage, elle, est un timer et
+ne s'interrompt pas ; police Inter des SVG remplacée par la sans-serif
+système à la rasterisation (Google Fonts hors contexte image) ; test
+navigateur manuel restant : export MP4 réel sur Chrome (fichier lisible,
+AV sync).
+
+**Vérifié** : `npm test` **1770/1770** (7 suites : 78 + 471 + 304 + 179 +
+218 + 154 + **366**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -2910,7 +2976,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1721 assertions, 7 suites
+npm test                      # 1770 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -2986,7 +3052,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1721 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1770 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
