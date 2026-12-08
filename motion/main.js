@@ -165,6 +165,7 @@
             log('Plan refusé : ' + v.errors[0], 'error');
             return false;
         }
+        cancelCountdown();
         M.SVGEngine.buildLayers(plan);
         if (state.tl) state.tl.destroy();
         /* Nouveau projet : pool audio d'export jeté (éléments liés à l'ancien
@@ -261,6 +262,7 @@
         M.CharactersPanel.render(ctx());
         M.TimelineView.render(ctx());
         renderVoice();
+        renderStepper();
     }
 
     function undo() {
@@ -671,11 +673,21 @@
         const busy = () => !!(M.Exporter && M.Exporter.isRunning());
         if (play) play.addEventListener('click', () => {
             if (!state.tl || busy()) return;
+            /* Un second clic pendant le rebours l'annule (pause d'intention). */
+            if (state.countdownTimer) { cancelCountdown(); return; }
+            const cd = document.getElementById('mo-countdown-toggle');
+            if (cd && cd.checked && !state.tl.playing) {
+                startCountdown(() => {
+                    if (state.tl) { state.tl.play(); syncTransport(); }
+                });
+                return;
+            }
             state.tl.toggle();
             syncTransport();
         });
         if (stop) stop.addEventListener('click', () => {
             if (!state.tl || busy()) return;
+            cancelCountdown();
             state.tl.stop();
             showSlot(0, { force: true });
             syncTransport();
@@ -683,6 +695,7 @@
         if (seek) {
             seek.addEventListener('input', () => {
                 if (!state.tl || busy()) return;
+                cancelCountdown();
                 state.scrubbing = true;
                 state.tl.seek(Number(seek.value));
                 syncTransport();
@@ -983,6 +996,92 @@
         });
     }
 
+    /* ── Rendu (Sprint 7b) : stepper, théâtre, compte à rebours ──────────── */
+    function renderStepper() {
+        const el = document.getElementById('mo-stepper');
+        if (!el) return;
+        const ideaEl = document.getElementById('mo-idea');
+        const done = {
+            idee: !!(ideaEl && String(ideaEl.value || '').trim()),
+            plan: !!state.plan,
+            voix: !!state.plan && ((state.plan.audio && state.plan.audio.tracks) || [])
+                .some(t => t && t.status === 'ready'),
+            export: !!state.exportDone
+        };
+        let activeTaken = false;
+        ['idee', 'plan', 'voix', 'export'].forEach(k => {
+            const step = el.querySelector('[data-step="' + k + '"]');
+            if (!step) return;
+            step.classList.toggle('is-done', done[k]);
+            const active = !done[k] && !activeTaken;
+            if (active) activeTaken = true;
+            step.classList.toggle('is-active', active);
+        });
+    }
+
+    function cancelCountdown() {
+        if (state.countdownTimer) {
+            clearInterval(state.countdownTimer);
+            state.countdownTimer = null;
+        }
+        const ov = document.getElementById('mo-countdown-overlay');
+        if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+    }
+
+    function startCountdown(onDone) {
+        const stage = document.getElementById('mo-stage');
+        if (!stage) { onDone(); return; }
+        let n = 3;
+        const ov = document.createElement('div');
+        ov.className = 'mo-countdown';
+        ov.id = 'mo-countdown-overlay';
+        ov.setAttribute('role', 'status');
+        ov.textContent = String(n);
+        stage.appendChild(ov);
+        state.countdownTimer = setInterval(() => {
+            n -= 1;
+            if (n <= 0) {
+                cancelCountdown();
+                onDone();
+                return;
+            }
+            ov.textContent = String(n);
+            /* Relance l'animation CSS du chiffre. */
+            ov.style.animation = 'none';
+            void ov.offsetWidth;
+            ov.style.animation = '';
+        }, 1000);
+    }
+
+    function wireTheater() {
+        const btn = document.getElementById('mo-theater');
+        if (!btn) return;
+        btn.addEventListener('click', () => {
+            const stage = document.getElementById('mo-stage');
+            if (!stage) return;
+            if (typeof stage.requestFullscreen !== 'function') {
+                log('Plein écran indisponible ici (navigateur sans API plein écran).', 'error');
+                return;
+            }
+            if (document.fullscreenElement) {
+                const ex = document.exitFullscreen();
+                if (ex && typeof ex.catch === 'function') ex.catch(() => {});
+                return;
+            }
+            const p = stage.requestFullscreen();
+            if (p && typeof p.catch === 'function') {
+                p.catch(() => log('Passage en plein écran refusé.', 'error'));
+            }
+        });
+        document.addEventListener('fullscreenchange', () => {
+            const icon = btn.querySelector('.ms');
+            if (icon) {
+                icon.textContent = document.fullscreenElement ?
+                    'fullscreen_exit' : 'fullscreen';
+            }
+        });
+    }
+
     /* ── Actions ────────────────────────────────────────────────────────── */
     /* Voix choisie dans l'atelier : portée sur tout plan créé ici. */
     function applyVoicePick(plan) {
@@ -1028,6 +1127,13 @@
         wireTopbar();
         wireVoice();
         wireCreation();
+        wireTheater();
+        const ideaEl = document.getElementById('mo-idea');
+        if (ideaEl) ideaEl.addEventListener('input', renderStepper);
+        document.addEventListener('motion_export_done', () => {
+            state.exportDone = true;
+            renderStepper();
+        });
         M.CharactersPanel.wireAdd(() => ctx());
         const stage = document.getElementById('mo-stage');
         if (stage) stage.addEventListener('click', selectLayerFromEvent);

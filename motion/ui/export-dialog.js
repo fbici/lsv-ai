@@ -194,6 +194,8 @@
                             ext: result.ext,
                             duration: Math.round(result.duration)
                         });
+                        /* Signal au stepper de l'atelier (Sprint 7). */
+                        document.dispatchEvent(new CustomEvent('motion_export_done'));
                     } else if (result && result.cancelled) {
                         finishUi('Export annulé.', '');
                         log('Export vidéo annulé.', 'error');

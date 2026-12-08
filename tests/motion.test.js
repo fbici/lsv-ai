@@ -1537,6 +1537,86 @@ function fixtureRaw() {
     check('zéro erreur console après la section 14', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ══════════════════════════════════════════════════════════════════════
+       15. RENDU (Sprint 7b) : stepper, théâtre, compte à rebours
+       ═════════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 15. RENDU (Sprint 7b) ===');
+
+    const html15 = fs.readFileSync(MOTION_HTML, 'utf8');
+    check('rendu : stepper + théâtre + rebours dans la page',
+        /id="mo-stepper"/.test(html15) && /id="mo-theater"/.test(html15) &&
+        /id="mo-countdown-toggle"/.test(html15));
+
+    /* ── Stepper Idée → Plan → Voix → Export ── */
+    const st15 = w.document.getElementById('mo-stepper');
+    check('rendu : stepper présent (4 étapes)',
+        !!st15 && st15.querySelectorAll('.mo-step').length === 4);
+    const stepIdee15 = st15.querySelector('[data-step="idee"]');
+    const stepPlan15 = st15.querySelector('[data-step="plan"]');
+    check('rendu : Plan faite (démo) + Idée active au démarrage',
+        stepPlan15.classList.contains('is-done') &&
+        stepIdee15.classList.contains('is-active'));
+    const idea15 = w.document.getElementById('mo-idea');
+    idea15.value = 'Une idée de test pour le stepper.';
+    idea15.dispatchEvent(new w.Event('input', { bubbles: true }));
+    check('rendu : saisie de l\'idée → étape Idée faite',
+        stepIdee15.classList.contains('is-done'));
+    const vr15 = await App5.generateVoiceScene();
+    check('rendu : voix prête → étape Voix faite',
+        Array.isArray(vr15) && vr15.length >= 1 &&
+        vr15.every(t => t.status === 'ready') &&
+        st15.querySelector('[data-step="voix"]').classList.contains('is-done'),
+        vr15 && vr15.map(t => t.status).join(','));
+    w.document.dispatchEvent(new w.CustomEvent('motion_export_done'));
+    check('rendu : événement export → étape Export faite',
+        st15.querySelector('[data-step="export"]').classList.contains('is-done'));
+
+    /* ── Mode théâtre : honnête sous jsdom ── */
+    const th15 = w.document.getElementById('mo-theater');
+    check('rendu : bouton théâtre présent', !!th15);
+    if (th15) th15.dispatchEvent(new w.Event('click', { bubbles: true }));
+    const errLines15 = Array.from(w.document.querySelectorAll('#mo-log .mo-log-line'))
+        .filter(l => l.classList.contains('error'));
+    check('rendu : plein écran refusé proprement (message français)',
+        errLines15.some(l => /Plein écran indisponible/.test(l.textContent)),
+        errLines15[0] && errLines15[0].textContent);
+
+    /* ── Compte à rebours 3-2-1 ── */
+    const cd15 = w.document.getElementById('mo-countdown-toggle');
+    check('rendu : case Rebours présente et hors par défaut',
+        !!cd15 && cd15.checked === false);
+    cd15.checked = true;
+    const play15 = w.document.getElementById('mo-play');
+    const stop15 = w.document.getElementById('mo-stop');
+    play15.dispatchEvent(new w.Event('click', { bubbles: true }));
+    const ov15 = w.document.getElementById('mo-countdown-overlay');
+    check('rendu : lecture avec rebours → 3 affiché, lecture retenue',
+        !!ov15 && ov15.textContent === '3' && App5.state.tl.playing === false);
+    stop15.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('rendu : stop pendant le rebours → overlay supprimé, pas de lecture',
+        !w.document.getElementById('mo-countdown-overlay') &&
+        App5.state.tl.playing === false);
+    play15.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('rendu : rebours relancé au clic lecture',
+        !!w.document.getElementById('mo-countdown-overlay'));
+    await new Promise(r => setTimeout(r, 3600));
+    check('rendu : après 3-2-1 la lecture démarre vraiment',
+        App5.state.tl.playing === true &&
+        !w.document.getElementById('mo-countdown-overlay'),
+        'playing=' + App5.state.tl.playing);
+    stop15.dispatchEvent(new w.Event('click', { bubbles: true }));
+    cd15.checked = false;
+
+    /* ── Habillage ── */
+    const css15 = fs.readFileSync(path.join(MOTION_DIR, 'motion.css'), 'utf8');
+    check('rendu : styles théâtre, rebours et stepper présents',
+        /\.mo-countdown\s*\{/.test(css15) && /\.mo-stepper\s*\{/.test(css15) &&
+        /\.mo-stage:fullscreen/.test(css15));
+    check('rendu : mouvement réduit respecté',
+        /prefers-reduced-motion/.test(css15));
+    check('zéro erreur console après la section 15', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +

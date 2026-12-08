@@ -35,7 +35,7 @@
             </div>
         </div>
         <div class="mo-topbar-right">
-            <span class="mo-badge">Sprint 7 · atelier</span>
+            <span class="mo-badge">Sprint 7 · rendu</span>
             <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
                 title="Enregistrer le plan dans le navigateur">
                 <span class="ms">save</span> Enregistrer
@@ -62,6 +62,12 @@
     <main class="mo-layout">
         <!-- ── Colonne création ─────────────────────────────────────── -->
         <section class="mo-panel mo-panel-left">
+            <div class="mo-stepper" id="mo-stepper" aria-label="Étapes de création">
+                <span class="mo-step" data-step="idee"><b>1</b>Idée</span>
+                <span class="mo-step" data-step="plan"><b>2</b>Plan</span>
+                <span class="mo-step" data-step="voix"><b>3</b>Voix</span>
+                <span class="mo-step" data-step="export"><b>4</b>Export</span>
+            </div>
             <div class="mo-card">
                 <div class="mo-card-title"><span class="ms">lightbulb</span> Ton idée</div>
                 <textarea id="mo-idea" rows="4"
@@ -177,7 +183,13 @@
             </div>
             <div class="mo-stage-bar">
                 <span class="mo-stage-label" id="mo-stage-label">Aucune scène</span>
-                <span class="mo-stage-dims" id="mo-stage-dims"></span>
+                <span class="mo-stage-tools">
+                    <span class="mo-stage-dims" id="mo-stage-dims"></span>
+                    <button type="button" class="mo-tbtn" id="mo-theater"
+                        title="Mode théâtre — plein écran 9:16">
+                        <span class="ms">fullscreen</span>
+                    </button>
+                </span>
             </div>
             <!-- ── Transport (Sprint 3) ──────────────────────────────── -->
             <div class="mo-transport" id="mo-transport">
@@ -198,6 +210,10 @@
                 <span class="mo-time" id="mo-time">0:00 / 0:00</span>
                 <label class="mo-loop" title="Rejouer en boucle">
                     <input type="checkbox" id="mo-loop"> Boucle
+                </label>
+                <label class="mo-loop" id="mo-countdown-label"
+                    title="Compte à rebours 3-2-1 avant la lecture (théâtre)">
+                    <input type="checkbox" id="mo-countdown-toggle"> Rebours
                 </label>
             </div>
             <!-- ── Timeline des scènes (Sprint 4) ────────────────────── -->

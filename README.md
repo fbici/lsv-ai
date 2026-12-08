@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.24.0
+# LSV.ai — Studio Viral v3.25.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2645,6 +2645,40 @@ console.
 
 ---
 
+### 2.46 LSV Motion Studio — Sprint 7b : rendu hors du commun - v3.25.0
+
+**Objectif** : que l'outil ait une présence visuelle digne de ses
+capacités — parcours guidé, mode théâtre, compte à rebours — sans jamais
+mentir sur les capacités du navigateur.
+
+**Ce qui a été construit** :
+
+- **Stepper de création** `#mo-stepper` : Idée → Plan → Voix → Export,
+  états `is-done` / `is-active` recalculés à chaque rendu de panneaux,
+  saisie de l'idée (`input`), génération vocale et événement
+  `motion_export_done` (dispatché par la boîte d'export au succès).
+- **Mode théâtre** : bouton `#mo-theater` sur la scène → `requestFullscreen`
+  avec détection honnête (sous jsdom : « Plein écran indisponible » dans le
+  journal, zéro exception), icône suivant `fullscreenchange`, CSS
+  `:fullscreen` dédié (scène pleine hauteur, fond noir, sans vignette).
+- **Compte à rebours 3-2-1** (case « Rebours », hors par défaut) : overlay
+  chiffre animé sur la scène, lecture différée de 3 s, annulation propre
+  par Stop / second clic / scrub / changement de plan.
+- **Habillage premium** : fond ambiant multicouche, topbar translucide
+  floutée, cartes en entrée décalée + survol relevé, bouton principal en
+  dégradé lumineux, scène à lueur teal + vignette, transport en pilule,
+  playhead lumineux, journal à liseré coloré, barres de défilement du
+  thème, `prefers-reduced-motion` respecté.
+- **Tests** — section 15 (**407 assertions** Motion, +16) : structure de
+  la page, stepper (transitions d'états sur saisie/voix/export), théâtre
+  honnête, cycle complet du rebours (3 affiché → Stop annule → 3 s puis
+  lecture réelle), styles et mouvement réduit, zéro erreur console.
+
+**Vérifié** : `npm test` **1811/1811** (7 suites : 78 + 471 + 304 + 179 +
+218 + 154 + **407**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3024,7 +3058,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1795 assertions, 7 suites
+npm test                      # 1811 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3100,7 +3134,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1795 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1811 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
