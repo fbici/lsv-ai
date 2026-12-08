@@ -675,7 +675,7 @@ function fixtureRaw() {
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
-    check('badge du sprint 6', /Sprint 6/.test(w.document.querySelector('.mo-badge').textContent));
+    check('badge du sprint 7', /Sprint 7/.test(w.document.querySelector('.mo-badge').textContent));
     check('scripts d\'édition chargés avant main.js',
         src.indexOf('./core/history-manager.js') < src.indexOf('./main.js') &&
         src.indexOf('./storage/project-storage.js') < src.indexOf('./main.js') &&
@@ -1410,7 +1410,7 @@ function fixtureRaw() {
     /* ── Intégration : index.html + modules ── */
     const html6 = fs.readFileSync(MOTION_HTML, 'utf8');
     check('index : bouton « Exporter la vidéo » présent', /id="mo-export-video"/.test(html6));
-    check('index : badge Sprint 6', /Sprint 6/.test(html6));
+    check('index : badge Sprint 7', /Sprint 7/.test(html6));
     const order6 = ['render/capability.js', 'render/svg-to-canvas.js',
         'render/exporter.js', 'ui/export-dialog.js', 'main.js']
         .map(s => html6.indexOf(s));
@@ -1448,6 +1448,93 @@ function fixtureRaw() {
     if (M.ExportDialog.isOpen()) M.ExportDialog.close();
 
     check('zéro erreur console après la section 13', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ══════════════════════════════════════════════════════════════════════
+       14. ATELIER DE CRÉATION (Sprint 7a)
+       ═════════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 14. ATELIER DE CRÉATION (Sprint 7a) ===');
+
+    ['mo-tone', 'mo-scenes', 'mo-voice-pick'].forEach(id =>
+        check('atelier : champ présent : ' + id, !!w.document.getElementById(id)));
+
+    const vp14 = w.document.getElementById('mo-voice-pick');
+    check('atelier : voix = auto + les 3 voix Piper (source VoiceService)',
+        vp14 && vp14.options.length === 1 + VS.VOICES.length &&
+        vp14.options[0].value === 'auto' &&
+        VS.VOICES.every(v => Array.prototype.some.call(vp14.options,
+            o => o.value === v.voiceId)),
+        vp14 && vp14.options.length);
+
+    /* directionFromForm → ton + nombre de scènes. */
+    w.document.getElementById('mo-tone').value = 'comique';
+    w.document.getElementById('mo-scenes').value = '8';
+    const dir14 = App5.directionFromForm();
+    check('atelier : directionFromForm lit ton + scènes',
+        dir14.tone === 'comique' && dir14.scenesTarget === 8,
+        dir14.tone + '/' + dir14.scenesTarget);
+
+    /* Prompt du Directeur : ton et cible transmis à l'IA. */
+    const pr14 = M.Director.promptFor('test atelier', dir14);
+    check('atelier : prompt IA contient ton et nombre de scènes',
+        /- ton : comique/.test(pr14) && /- nombre de scènes : 8/.test(pr14),
+        pr14.split('\n').filter(l => /ton|scènes/.test(l)).join(' | '));
+
+    /* normalize : cible propagée et bornée, défaut 0 (libre). */
+    const np14 = M.Director.normalize(fixtureRaw(), { scenesTarget: 6, tone: 'serieux' });
+    check('atelier : normalize propage scenesTarget + tone',
+        np14.direction.scenesTarget === 6 && np14.direction.tone === 'serieux');
+    check('atelier : scenesTarget défaut = 0 (libre) + audio.defaultAudio',
+        M.Director.normalize(fixtureRaw(), null).direction.scenesTarget === 0 &&
+        np14.audio.voiceDefault === 'auto');
+
+    /* Rétrocompatibilité : anciens plans sans voiceDefault. */
+    check('atelier : ensureProject ajoute voiceDefault auto',
+        M.Schema.ensureProject({ name: 'x', audio: { tracks: [] } })
+            .audio.voiceDefault === 'auto');
+
+    /* Voix : résolution narrateur / répliques. */
+    const plan14 = M.Director.normalize(fixtureRaw(), null);
+    check('atelier : narrateur auto → voix féminine',
+        M.Narrator.narratorVoice(plan14).gender === 'female');
+    plan14.audio.voiceDefault = 'fr_FR-tom-medium';
+    check('atelier : narrateur avec voix choisie → voiceId',
+        M.Narrator.narratorVoice(plan14).voiceId === 'fr_FR-tom-medium');
+    const char14 = plan14.characters[0];
+    check('atelier : réplique avec voix choisie → voiceId global',
+        M.Dialogue.voiceOfCharacter(plan14, char14.id).voiceId === 'fr_FR-tom-medium');
+    char14.voice.voiceId = 'fr_FR-gilles-low';
+    check('atelier : voix explicite du personnage prioritaire',
+        M.Dialogue.voiceOfCharacter(plan14, char14.id).voiceId === 'fr_FR-gilles-low');
+    char14.voice.voiceId = '';
+    plan14.audio.voiceDefault = 'auto';
+    const vAuto14 = M.Dialogue.voiceOfCharacter(plan14, char14.id);
+    check('atelier : retour auto → genre du personnage',
+        vAuto14.gender === 'male' && !vAuto14.voiceId, JSON.stringify(vAuto14));
+
+    /* UI : changement de voix → plan, puis recharge de démo cohérent. */
+    vp14.value = 'fr_FR-siwis-medium';
+    vp14.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('atelier : sélecteur de voix → plan.audio.voiceDefault',
+        App5.state.plan.audio.voiceDefault === 'fr_FR-siwis-medium',
+        App5.state.plan.audio.voiceDefault);
+    App5.loadDemo();
+    check('atelier : démo rechargée conserve la voix choisie',
+        App5.state.plan.audio.voiceDefault === 'fr_FR-siwis-medium' &&
+        vp14.value === 'fr_FR-siwis-medium',
+        App5.state.plan.audio.voiceDefault + '/' + vp14.value);
+    check('atelier : démo reprend ton + scènes du formulaire',
+        App5.state.plan.direction.tone === 'comique' &&
+        App5.state.plan.direction.scenesTarget === 8,
+        App5.state.plan.direction.tone + '/' + App5.state.plan.direction.scenesTarget);
+
+    /* Retour à l'état neutre (sélecteur + plan) pour la suite. */
+    vp14.value = 'auto';
+    vp14.dispatchEvent(new w.Event('change', { bubbles: true }));
+    w.document.getElementById('mo-tone').value = '';
+    w.document.getElementById('mo-scenes').value = '0';
+
+    check('zéro erreur console après la section 14', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */

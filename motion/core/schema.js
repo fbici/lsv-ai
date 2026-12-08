@@ -45,6 +45,7 @@
             format: '9:16',
             narration: 'dialogue',
             tone: '',
+            scenesTarget: 0,   /* 0 = libre (3 à 6), sinon cible exacte */
             animationStyle: 'doux',
             language: 'fr',
             fps: 30,
@@ -57,7 +58,8 @@
         return {
             tracks: [],
             music: { trackId: null, volume: 0.25, fadeInSeconds: 1.5, fadeOutSeconds: 2 },
-            masterVolume: 1
+            masterVolume: 1,
+            voiceDefault: 'auto'   /* 'auto' ou voiceId Piper (atelier S7) */
         };
     }
 
@@ -86,6 +88,7 @@
             plan.audio.music = defaultAudio().music;
         }
         if (typeof plan.audio.masterVolume !== 'number') plan.audio.masterVolume = 1;
+        if (typeof plan.audio.voiceDefault !== 'string') plan.audio.voiceDefault = 'auto';
         if (!plan.subtitles || typeof plan.subtitles !== 'object') {
             plan.subtitles = defaultSubtitles();
         } else {

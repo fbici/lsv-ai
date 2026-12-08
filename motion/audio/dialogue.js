@@ -50,6 +50,12 @@
 
     function voiceOfCharacter(plan, characterId) {
         const c = (plan.characters || []).filter(x => x && x.id === characterId)[0];
+        /* Voix explicite du personnage > voix choisie dans l'atelier > genre. */
+        if (c && c.voice && c.voice.voiceId) return c.voice;
+        const def = plan && plan.audio && plan.audio.voiceDefault;
+        if (def && def !== 'auto') {
+            return { voiceId: def, language: (c && c.voice && c.voice.language) || 'fr' };
+        }
         return (c && c.voice) || { gender: 'female', language: 'fr' };
     }
 

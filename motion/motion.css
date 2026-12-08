@@ -153,6 +153,7 @@ textarea:focus, select:focus {
     gap: 0.6rem;
     margin-top: 0.7rem;
 }
+.mo-field-full { grid-column: 1 / -1; }
 .mo-field span {
     display: block;
     font-size: 0.72rem;

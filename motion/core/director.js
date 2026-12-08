@@ -30,6 +30,7 @@
 
     function promptFor(idea, direction) {
         const d = direction || S().defaultDirection();
+        const target = Number(d.scenesTarget) > 0 ? Number(d.scenesTarget) : 0;
         return [
             'Idée de l\'utilisateur : « ' + idea + ' »',
             '',
@@ -38,6 +39,7 @@
             '- format : ' + d.format,
             '- narration : ' + (d.narration === 'narrator' ? 'voix off unique' : 'dialogues entre personnages'),
             '- ton : ' + (d.tone || 'neutre'),
+            '- nombre de scènes : ' + (target ? target + ' (respecte ce nombre)' : '3 à 6 (libre)'),
             '- style d\'animation : ' + d.animationStyle,
             '- langue : ' + d.language,
             '',
@@ -69,7 +71,8 @@
             '  ]',
             '}',
             '',
-            'Règles : 3 à 6 scènes ; 1 à 3 personnages ; les positions x,y sont',
+            'Règles : ' + (target ? target + ' scènes (exactement)' : '3 à 6 scènes') +
+                ' ; 1 à 3 personnages ; les positions x,y sont',
             'des ratios 0..1 ; durée de scène entre 2 et 30 secondes ; les clés',
             'd\'éléments doivent être connues : shapes = rect-soft|circle|star|arrow ;',
             'objects = phone|laptop|cup|book|bulb|clock|chair|table|box|bag|car|door|sign|plant|money|ball ;',
@@ -143,6 +146,8 @@
         d.format = Sch.FORMATS[d.format] ? d.format : '9:16';
         d.narration = enumOf(d.narration, Sch.NARRATION_MODES, 'dialogue');
         d.fps = Sch.FPS.indexOf(Number(d.fps)) >= 0 ? Number(d.fps) : 30;
+        d.scenesTarget = Math.max(0, Math.min(Sch.LIMITS.SCENES_MAX,
+            Number(d.scenesTarget) || 0));
 
         const nameToId = {};
         const characters = (Array.isArray(raw.characters) ? raw.characters : [])
@@ -264,7 +269,7 @@
             },
             characters: characters,
             scenes: scenes,
-            audio: { tracks: [], music: { trackId: null, volume: 0.25, fadeInSeconds: 1.5, fadeOutSeconds: 2 }, masterVolume: 1 },
+            audio: Sch.defaultAudio(),
             subtitles: {
                 enabled: true, style: 'social', fontFamily: 'Inter',
                 fontSize: 42, color: '#ffffff',

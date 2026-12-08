@@ -46,12 +46,13 @@
         return track;
     }
 
-    /* Voix du narrateur : voix féminine par défaut (pas de personnage). */
+    /* Voix du narrateur : voix féminine par défaut (pas de personnage).
+       Une voix choisie dans l'atelier (plan.audio.voiceDefault) prime. */
     function narratorVoice(plan) {
-        return {
-            gender: 'female',
-            language: (plan && plan.direction && plan.direction.language) || 'fr'
-        };
+        const lang = (plan && plan.direction && plan.direction.language) || 'fr';
+        const def = plan && plan.audio && plan.audio.voiceDefault;
+        if (def && def !== 'auto') return { voiceId: def, language: lang };
+        return { gender: 'female', language: lang };
     }
 
     /* Génère (ou régénère) la narration d'UNE scène. Ne lève pas : le

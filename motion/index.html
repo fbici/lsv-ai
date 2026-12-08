@@ -35,7 +35,7 @@
             </div>
         </div>
         <div class="mo-topbar-right">
-            <span class="mo-badge">Sprint 6 · export</span>
+            <span class="mo-badge">Sprint 7 · atelier</span>
             <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
                 title="Enregistrer le plan dans le navigateur">
                 <span class="ms">save</span> Enregistrer
@@ -100,6 +100,37 @@
                             <option value="doux" selected>Doux</option>
                             <option value="dynamique">Dynamique</option>
                             <option value="cinematique">Cinématique</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="mo-field-row">
+                    <label class="mo-field">
+                        <span>Ton</span>
+                        <select id="mo-tone">
+                            <option value="" selected>Neutre</option>
+                            <option value="dynamique">Dynamique</option>
+                            <option value="inspirant">Inspirant</option>
+                            <option value="comique">Comique</option>
+                            <option value="serieux">Sérieux</option>
+                            <option value="educatif">Éducatif</option>
+                        </select>
+                    </label>
+                    <label class="mo-field">
+                        <span>Scènes</span>
+                        <select id="mo-scenes">
+                            <option value="0" selected>Automatique (3-6)</option>
+                            <option value="4">4 scènes</option>
+                            <option value="6">6 scènes</option>
+                            <option value="8">8 scènes</option>
+                            <option value="12">12 scènes</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="mo-field-row">
+                    <label class="mo-field mo-field-full">
+                        <span>Voix (Piper, sans clé)</span>
+                        <select id="mo-voice-pick">
+                            <option value="auto" selected>Automatique (selon le contexte)</option>
                         </select>
                     </label>
                 </div>

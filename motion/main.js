@@ -152,6 +152,8 @@
         d.narration = g('mo-narration') || d.narration;
         d.style = g('mo-style') || d.style;
         d.animationStyle = g('mo-animation') || d.animationStyle;
+        d.tone = g('mo-tone') || d.tone;
+        d.scenesTarget = Number(g('mo-scenes')) || 0;
         d.resolution = M.Schema.FORMATS[d.format];
         return d;
     }
@@ -171,6 +173,16 @@
         state.plan = plan;
         state.sceneIndex = 0;
         state.selectedLayerId = null;
+        /* Atelier : le sélecteur de voix suit le plan chargé (projet sauvé
+           ou nouveau plan) — options remplies par wireCreation(). */
+        const voicePick = document.getElementById('mo-voice-pick');
+        if (voicePick && plan.audio && voicePick.options.length > 1) {
+            const wanted = plan.audio.voiceDefault || 'auto';
+            const known = Array.prototype.some.call(voicePick.options,
+                o => o.value === wanted);
+            if (known) voicePick.value = wanted;
+            else plan.audio.voiceDefault = 'auto';
+        }
         if (!state.history) state.history = M.HistoryManager.create();
         state.history.seed(plan);
         state.slots = buildSlots(plan);
@@ -949,11 +961,40 @@
         });
     }
 
+    /* Atelier de création (Sprint 7) : sélecteur de voix Piper — options
+       alimentées par la source unique VoiceService, choix porté sur le plan. */
+    function wireCreation() {
+        const vp = document.getElementById('mo-voice-pick');
+        if (!vp) return;
+        if (vp.options.length <= 1) {
+            const info = M.VoiceService.available();
+            (info.voices || []).forEach(v => {
+                const o = document.createElement('option');
+                o.value = v.voiceId;
+                o.textContent = v.label;
+                vp.appendChild(o);
+            });
+        }
+        vp.addEventListener('change', () => {
+            if (!state.plan) return;
+            mutate('voix choisie', p => {
+                p.audio.voiceDefault = vp.value || 'auto';
+            });
+        });
+    }
+
     /* ── Actions ────────────────────────────────────────────────────────── */
+    /* Voix choisie dans l'atelier : portée sur tout plan créé ici. */
+    function applyVoicePick(plan) {
+        const vp = document.getElementById('mo-voice-pick');
+        if (plan && plan.audio && vp) plan.audio.voiceDefault = vp.value || 'auto';
+        return plan;
+    }
+
     function loadDemo() {
         try {
             const plan = M.Director.normalize(JSON.parse(JSON.stringify(DEMO_RAW)), directionFromForm());
-            setPlan(plan, 'démonstration hors ligne');
+            setPlan(applyVoicePick(plan), 'démonstration hors ligne');
         } catch (e) {
             setError(e);
         }
@@ -967,7 +1008,7 @@
         log('Appel du Directeur IA (passerelle, quota chat)…');
         try {
             const plan = await M.Director.generate(idea, directionFromForm());
-            setPlan(plan, 'généré par l\'IA');
+            setPlan(applyVoicePick(plan), 'généré par l\'IA');
         } catch (e) {
             setError(e);
         } finally {
@@ -986,6 +1027,7 @@
         wireSceneTools();
         wireTopbar();
         wireVoice();
+        wireCreation();
         M.CharactersPanel.wireAdd(() => ctx());
         const stage = document.getElementById('mo-stage');
         if (stage) stage.addEventListener('click', selectLayerFromEvent);
