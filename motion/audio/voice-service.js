@@ -213,10 +213,15 @@
         async generate(opts) {
             let mod;
             try {
-                mod = await import('./vendor/piper/piper-tts-web.js');
+                /* Résolution absolue depuis le document : un import dynamique
+                   dans un script classique se résout depuis le script (audio/),
+                   ce qui visait un chemin inexistant en production. */
+                mod = await import(new URL('./vendor/piper/piper-tts-web.js',
+                    document.baseURI).href);
             } catch (e) {
-                throw new Error('Module Piper introuvable (vendor/piper) : ' +
-                    ((e && e.message) || e));
+                console.warn('[Motion] Piper : chargement du module impossible', e);
+                throw new Error('Le moteur Piper n\'a pas pu être chargé ' +
+                    '(fichier absent du site ou erreur réseau).');
             }
             const voiceId = resolveVoice(opts && opts.voice);
             let session = sessions.get(voiceId);
@@ -228,8 +233,9 @@
                         logger: opts && opts.logger
                     });
                 } catch (e) {
-                    throw new Error('Initialisation Piper impossible (modèle ou réseau) : ' +
-                        ((e && e.message) || e));
+                    console.warn('[Motion] Piper : initialisation impossible', e);
+                    throw new Error('Initialisation de la voix impossible ' +
+                        '(modèle ou réseau). Réessaie plus tard.');
                 }
                 sessions.set(voiceId, session);
             }
@@ -237,7 +243,9 @@
                 const blob = await session.predict(String(opts.text));
                 return { blob: blob, words: null };
             } catch (e) {
-                throw new Error('Synthèse Piper échouée : ' + ((e && e.message) || e));
+                console.warn('[Motion] Piper : synthèse échouée', e);
+                throw new Error('La synthèse de la voix a échoué ' +
+                    'pour ce segment. Réessaie.');
             }
         }
     };

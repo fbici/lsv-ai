@@ -98,12 +98,30 @@
     };
 
     /* ── Journal ────────────────────────────────────────────────────────── */
+    /* Les erreurs brutes (navigateur, import dynamique, chemins internes)
+       restent en console.warn côté fournisseur ; le journal et les infobulles
+       n'affichent jamais URL, extensions ni noms de fichiers internes. */
+    function sanitizeErrorText(msg) {
+        let s = (msg == null) ? '' : String(msg);
+        s = s.replace(/failed to fetch dynamically imported module/gi, ' ');
+        s = s.replace(/error loading dynamically imported module/gi, ' ');
+        s = s.replace(/importing a module script failed/gi, ' ');
+        s = s.replace(/\b(?:typeerror|referenceerror|syntaxerror|rangeerror)\b/gi, ' ');
+        s = s.replace(/https?:\/\/\S+/g, ' ');
+        s = s.replace(/\.(?:js|mjs|cjs|wasm|onnx|json|css|html|svg|mp4|webm|wav|mp3)\b/gi, ' ');
+        s = s.replace(/\b(?:motion|vendor|audio|render|ui|core|svg|storage|supabase|functions)\b/gi, ' ');
+        s = s.replace(/\btests\//g, ' ');
+        s = s.replace(/\s+/g, ' ').trim();
+        return (s && /[a-z0-9]/i.test(s)) ? s :
+            'Erreur technique (détail dans la console).';
+    }
+
     function log(msg, kind) {
         const box = document.getElementById('mo-log');
         if (!box) return;
         const line = document.createElement('div');
         line.className = 'mo-log-line' + (kind ? ' ' + kind : '');
-        line.textContent = msg;
+        line.textContent = (kind === 'error') ? sanitizeErrorText(msg) : msg;
         if (box.querySelector('.mo-empty')) box.innerHTML = '';
         box.prepend(line);
         while (box.children.length > 30) box.removeChild(box.lastChild);
@@ -722,7 +740,7 @@
             dur.className = 'mo-track-dur';
             dur.textContent = t.status === 'ready' ? fmtTime(t.duration) :
                 (t.status === 'error' ? 'erreur' : '…');
-            if (t.status === 'error' && t.error) dur.title = t.error;
+            if (t.status === 'error' && t.error) dur.title = sanitizeErrorText(t.error);
             row.appendChild(name);
             row.appendChild(dur);
             const acts = document.createElement('span');

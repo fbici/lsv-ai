@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.23.0
+# LSV.ai — Studio Viral v3.23.1
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1).
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2595,6 +2595,15 @@ AV sync).
 **Vérifié** : `npm test` **1770/1770** (7 suites : 78 + 471 + 304 + 179 +
 218 + 154 + **366**) · encodage conforme · aucun secret côté client.
 
+**Correctifs de production (v3.23.1)** : en production, l'import dynamique
+de Piper se résolvait depuis l'URL du script (`motion/audio/…`) et non du
+document → 404 sur le worker ; le journal affichait des détails techniques
+(URL, chemins internes). Import désormais résolu via
+`new URL('./vendor/piper/…', document.baseURI)`, détails réservés à
+`console.warn`, journal et infobulles de piste passent par
+`sanitizeErrorText()` (fallback « Erreur technique » quand il ne reste que
+du résidu). `npm test` **1777/1777** (Motion : **373** assertions, +7).
+
 ---
 
 ## 3. Installation locale
@@ -2976,7 +2985,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1770 assertions, 7 suites
+npm test                      # 1777 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3052,7 +3061,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1770 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1777 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

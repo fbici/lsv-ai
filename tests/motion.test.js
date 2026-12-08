@@ -1206,6 +1206,43 @@ function fixtureRaw() {
         w.document.getElementById('mo-voice-status').textContent);
     App5.state.plan.scenes[0].narration = 'Kofi arpente les rues de Cotonou, plein d idées en tête.';
 
+    /* ── Journal propre : jamais de détails techniques (Sprint 7) ── */
+    const vsSrc = fs.readFileSync(path.join(MOTION_DIR, 'audio', 'voice-service.js'), 'utf8');
+    check('Piper : import résolu depuis document.baseURI',
+        /import\(new URL\('\.\/vendor\/piper\/piper-tts-web\.js',\s*document\.baseURI\)\.href\)/.test(vsSrc));
+    check('Piper : aucun import relatif audio/vendor',
+        vsSrc.indexOf("import('./vendor/piper/") === -1 &&
+        vsSrc.indexOf('audio/vendor') === -1);
+    check('Piper : messages d\'erreur sans concaténation e.message',
+        vsSrc.indexOf('+ e.message') === -1);
+
+    /* URL/chemins/ extensions : jamais dans le journal ni en infobulle. */
+    App5.setError(new Error('Failed to fetch dynamically imported module: ' +
+        'https://lsv.test/motion/audio/vendor/piper/piper-tts-web.js'));
+    const errLine1 = w.document.querySelector('#mo-log .mo-log-line.error');
+    check('journal : URL technique masquée (fallback français)',
+        errLine1 && !/https?:|\.js|vendor|motion\//.test(errLine1.textContent) &&
+        /Erreur technique|console/.test(errLine1.textContent),
+        errLine1 && errLine1.textContent);
+    App5.setError(new Error('Sauvegarde indisponible (localStorage)'));
+    const errLine2 = w.document.querySelector('#mo-log .mo-log-line.error');
+    check('journal : message français d\'origine conservé',
+        errLine2 && /localStorage/.test(errLine2.textContent),
+        errLine2 && errLine2.textContent);
+
+    const badTr = (App5.state.plan.audio.tracks || [])
+        .filter(t => t && t.status === 'error')[0];
+    check('piste en erreur présente pour l\'infobulle', !!badTr);
+    if (badTr) {
+        badTr.error = 'Failed to fetch dynamically imported module: ' +
+            'https://lsv.test/motion/audio/vendor/piper/piper-tts-web.js';
+        App5.renderVoice();
+        const durEl = w.document.querySelector('#mo-track-list .mo-track-dur[title]');
+        check('infobulle piste : détails techniques masqués',
+            durEl && !/https?:|\.js|vendor|motion\//.test(durEl.title),
+            durEl && durEl.title);
+    }
+
     check('zéro erreur console après la section 12', page.errors.length === 0,
         page.errors.join(' | '));
 
