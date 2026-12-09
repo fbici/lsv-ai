@@ -1,4 +1,4 @@
-# LSV.ai — Studio Viral v3.25.0
+# LSV.ai — Studio Viral v3.26.0
 
 Application créative web : **Images · Vidéos · Chat IA · Scénarios IA · Motion · Projects · Library · LSV Studio (montage vidéo)**.
 
@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0, §2.47 = v3.26.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -232,8 +232,9 @@ supabase link --project-ref <votre-ref>
 supabase functions deploy lsv-gateway --no-verify-jwt
 
 # 2) donner la clé du fournisseur à la passerelle — 2 possibilités :
-#    a) RECOMMANDÉ : back-office → Paramètres (§5.3) — une clé dédiée par
-#       outil (images / vidéos / chat) + une clé partagée de secours (§2.12)
+#    a) RECOMMANDÉ : back-office → Paramètres (§5.3) — un POOL d'au moins
+#       4 clés interchangeables (§2.47) + une clé dédiée par outil
+#       (images / vidéos / chat) + une clé partagée de secours (§2.12)
 #    b) secret de la fonction (secours / usage CLI) :
 supabase secrets set AGNES_API_KEY=sk-…
 ```
@@ -269,7 +270,8 @@ Variables d'environnement de la fonction (Supabase → **Edge Functions → Secr
 | `MAX_BODY_BYTES` | taille max d'une requête | `20` Mo |
 
 Ordre de résolution de la clé côté serveur : **`app_settings` (saisie dans le
-back-office)** → sinon **`AGNES_API_KEY` (secret)**. Une lecture groupée de la
+back-office — clé dédiée de l'outil, puis **pool en rotation**, puis clé
+partagée)** → sinon **`AGNES_API_KEY` (secret)**. Une lecture groupée de la
 table au plus toutes les 30 s et par isolate ; la valeur n'est jamais renvoyée
 au navigateur. Les quotas journaliers suivent exactement le même chemin et se
 règlent depuis **/admin → Limites et quotas**.
@@ -499,21 +501,23 @@ son quota deux fois, ni le consommer sans passer par la Gateway. Vérifié par
 
 ### 2.12 Clés du fournisseur par outil (nouveau)
 
-Trois clés **dédiées**, une par outil, saisies dans le back-office, plus une
-clé **Mistral** réservée aux requêtes de chat routées vers ce modèle (§2.28) :
+Un **pool de clés interchangeables** (au moins 4, rotation automatique) + trois
+clés **dédiées**, une par outil, saisies dans le back-office, plus une clé
+**Mistral** réservée aux requêtes de chat routées vers ce modèle (§2.28) :
 
 | Clé `app_settings` | Utilisée pour |
 |---|---|
+| `provider_api_key_pool` | **pool de ≥ 4 clés Agnes interchangeables** (JSON `[{key,label,active}]`) — rotation automatique côté passerelle : 429 → bascule 60 s, 401/403 → pause 15 min (§2.47) |
 | `provider_api_key_image` | toutes les générations d'images |
 | `provider_api_key_video` | les générations de vidéo **et** leur polling |
 | `provider_api_key_chat` | le chat IA et l'amélioration de prompts |
 | `provider_api_key_mistral` | **uniquement** les requêtes de chat envoyées à Mistral — **aucun repli** sur les clés ci-dessus (§2.28) |
-| `provider_api_key` | **clé partagée de secours** : outils dont la clé dédiée est vide, et le module Motion |
+| `provider_api_key` | **clé partagée de secours** : si le pool est vide, et le module Motion |
 
 **Résolution** (par requête, côté serveur uniquement) :
 
 ```
-clé dédiée de l'outil  →  clé partagée  →  secret serveur AGNES_API_KEY
+clé dédiée de l'outil  →  pool (rotation entre les clés actives)  →  clé partagée  →  secret serveur AGNES_API_KEY
 ```
 
 **Exception Mistral** : cette clé sort de la chaîne. Elle se résout en
@@ -2679,6 +2683,64 @@ mentir sur les capacités du navigateur.
 
 ---
 
+### 2.47 Sécurité back-office + pool de 4 clés API - v3.26.0
+
+**Objectif** : refermer le trou de sécurité de l'écran admin (aucune
+inscription depuis `/admin/`) et mettre en place, comme dans le code source
+Studio Film, un **pool d'au moins 4 clés API** ajoutées depuis le back-office
+et enregistrées directement dans Supabase, avec rotation automatique côté
+serveur.
+
+**Sécurité — plus aucune création de compte depuis `/admin/`** :
+
+- `admin/index.html` : suppression du bouton `#signup-toggle` (« Créer un
+  compte »), de l'indice `#signup-hint` et du champ `#login-name-field`.
+- `admin/admin.js` : suppression du mode inscription entier (`State.mode`,
+  `setMode`, `buttonLabel` à deux états, branche `auth.signUp`, messages
+  associés) — l'écran n'émet **que** `signInWithPassword`.
+- `admin/admin.css` : retrait des styles `.auth-switch` / `.auth-hint`.
+- L'inscription publique légitime (section « Compte » de l'app) est
+  **inchangée**. Recommandation : désactiver aussi *Enable Sign Ups* dans
+  Supabase Dashboard si vous ne voulez plus aucune autre voie.
+- Tests **adaptés** (jamais supprimés) : `tests/admin.test.js` §I →
+  vérifications négatives (éléments absents, `admin.js` sans `auth.signUp`,
+  soumission qui n'appelle que `signInWithPassword`) ; `tests/public.test.js`
+  → `admin.js` **sans** `signUp`.
+
+**Pool de clés API (≥ 4, rotation serveur)** :
+
+- **Stockage** : `app_settings.provider_api_key_pool` au format JSON
+  `[{"key":"sk-…","label":"Clé 1","active":true}, …]`.
+  - `supabase/schema.sql` : clé ajoutée à la contrainte
+    `app_settings_key_check` (17 clés) ;
+  - migration **`supabase/upgrade-key-pool.sql`** (idempotente, à exécuter
+    une fois dans le SQL Editor **avant** d'utiliser la carte).
+- **Passerelle** (`lsv-gateway/core.mjs`) :
+  - `resolveKeyCandidates` : clé dédiée de l'outil → **pool actif** → clé
+    partagée → secret serveur `AGNES_API_KEY` (mistral exclus) ;
+  - `fetchWithKeyPool` : tente les candidats dans l'ordre — **429 → cooldown
+    60 s + clé suivante**, **401/403 → pause 15 min + clé suivante**, autres
+    réponses sans retry, toutes en échec → dernier statut renvoyé tel quel ;
+  - état de cooldown en mémoire d'isolate (jamais en base) ; quota prélevé
+    **une seule fois** avant la boucle (aucun double prélèvement) ;
+  - `SETTINGS_KEYS` enrichi **à la fin** (verrou du premier élément
+    `provider_api_key` préservé).
+- **Back-office** : carte « **Pool de clés (4 minimum)** » dans Paramètres —
+  ajout une à une (8 car. min., doublons refusés, libellé optionnel), liste
+  `••••derniers4` + libellé + badge actif/inactif + retrait unitaire, compteur
+  « n clés » avec alerte sous 4, bouton « Vider le pool ». Écriture via le
+  client anon + RLS `is_admin()` ; le journal d'audit enregistre l'opération
+  **sans jamais la valeur** de clé.
+- **Tests** : `tests/admin.test.js` §L4 (+23) et `tests/gateway.test.mjs`
+  §21B (+17) — rotation 429, toutes les clés tentées, cooldown sauté à la
+  requête suivante, pause après 401, cascade dédiée/pool/partagée/secret,
+  JSON corrompu sans plantage, clé inactive ignorée, migration fournie.
+
+**Vérifié** : `npm test` **1848/1848** (7 suites : 78 + 471 + 321 + 199 +
+218 + 154 + **407**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -2715,8 +2777,8 @@ npm run serve      # http://localhost:4173
 2. Coller le contenu de `supabase/schema.sql` → **Run**.
    *(Base déjà créée ? exécuter, dans cet ordre : `upgrade-admin-whitelist.sql`,
    `upgrade-profiles.sql`, `upgrade-activity-logs.sql`, `upgrade-quotas.sql`,
-   `upgrade-multi-key.sql`, `upgrade-mistral.sql`, `upgrade-delete-account.sql`
-   — toutes idempotentes.)*
+   `upgrade-multi-key.sql`, `upgrade-mistral.sql`, `upgrade-key-pool.sql`,
+   `upgrade-delete-account.sql` — toutes idempotentes.)*
 3. **Ajouter son e-mail administrateur** (décommenter la dernière ligne du
    script, ou SQL direct) :
 
@@ -2766,9 +2828,10 @@ order by p.created_at desc;
    - *ON* (défaut) : l'inscrit doit cliquer le lien reçu par e-mail avant de se
      connecter — recommandé ;
    - *OFF* : connexion immédiate (utile pour tester rapidement).
-3. Créer ton compte : soit depuis l'app (section « Compte »), soit depuis
-   l'écran `/admin/` (bouton **Créer un compte**), puis **ajouter son e-mail
-   dans `admin_emails`** (§4.2).
+3. Créer ton compte **uniquement depuis l'app** (section « Compte »), puis
+   **ajouter son e-mail dans `admin_emails`** (§4.2). L'écran `/admin/` ne
+   propose **aucune** création de compte (sécurité du back-office : ni bouton,
+   ni appel `signUp`).
 4. Pour ouvrir l'accès à quelqu'un d'autre : même procédure (compte + ligne SQL).
    Pour le retirer : `delete from public.admin_emails where email = '…';`
 
@@ -2910,7 +2973,7 @@ URL : `https://<votre-site>/admin/`
 ```text
 /admin
    ↓
-Page de connexion  (ou « Créer un compte »)
+Page de connexion  (connexion SEULE — aucune inscription depuis /admin)
    ↓
 Supabase Auth (vérification côté serveur — hachage du mot de passe)
    ↓
@@ -2926,6 +2989,7 @@ Comportements attendus :
 | Situation | Résultat |
 |---|---|
 | Non authentifié | ❌ dashboard inaccessible, page de connexion |
+| **« Créer un compte » depuis `/admin/`** | ❌ introuvable : l'écran n'expose ni bouton, ni champ nom, ni appel `signUp` (l'inscription n'existe que depuis l'app publique) |
 | Mauvais identifiants | ❌ « Identifiants incorrects » |
 | Compte créé mais **hors liste blanche** | ❌ « Compte non autorisé : cet accès est réservé aux e-mails de la liste blanche. » |
 | Script SQL non exécuté (`is_admin` absent) | ❌ message « exécuter supabase/upgrade-admin-whitelist.sql » |
@@ -2972,6 +3036,12 @@ Comportements attendus :
   y laisse automatiquement une entrée, **jamais la valeur de la clé**.
 - **Paramètres** — état de la connexion, session, fréquence d'actualisation,
   déconnexion, et les **clés du fournisseur** :
+  - *« Pool de clés (4 minimum) »* — au moins 4 clés Agnes interchangeables
+    ajoutées une à une (8 car. min., doublons refusés, libellé optionnel),
+    liste `••••1234` + badge actif/inactif + retrait unitaire, compteur
+    « n clés » avec alerte sous 4, `Vider le pool`. Rotation côté passerelle
+    (429 → 60 s, 401/403 → 15 min) ; migration
+    `supabase/upgrade-key-pool.sql` rappelée dans la carte ;
   - *« Clés du fournisseur par outil »* — 3 champs (images / vidéos / chat),
     compteur `n / 3 actives`, aperçu `••••1234` uniquement,
     `Enregistrer les 3 clés` (champ vide = on garde la clé partagée) et
@@ -3058,7 +3128,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1811 assertions, 7 suites
+npm test                      # 1848 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3134,7 +3204,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1811 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1848 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

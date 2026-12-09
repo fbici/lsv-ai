@@ -596,6 +596,107 @@ async function run() {
     check('jamais la clé du client ni sk- dans l\'en-tête amont',
         kh5.seen[0].auth.indexOf('sk-') === -1, kh5.seen[0].auth);
 
+    console.log('\n=== 21B. POOL DE CLÉS (ROTATION 429 / 401) ===');
+    /* Pool provider_api_key_pool : au moins 4 clés interchangeables ajoutées
+       depuis le back-office. La passerelle tourne entre elles — même
+       mécanisme que le code source Studio Film :
+         429 → cooldown 60 s + clé suivante ; 401/403 → pause 15 min + suivante.
+       L'état de cooldown vit dans l'isolate (nouveau handler = propre). */
+    const POOL = ['POOL-KEY-1111', 'POOL-KEY-2222', 'POOL-KEY-3333', 'POOL-KEY-4444'];
+    const poolJSON = JSON.stringify(POOL.map((k, i) => ({ key: k, label: 'Clé ' + (i + 1), active: true })));
+    function poolHarness(settings, statusFor) {
+        const seen = [];
+        const handle = createHandler({
+            env: {
+                AGNES_API_KEY: 'secret-CLI',
+                SUPABASE_URL: 'https://ref.supabase.co',
+                SUPABASE_SERVICE_ROLE_KEY: 'svc-key-0123456789',
+                ALLOWED_ORIGINS: 'https://fbici.github.io',
+                RATE_LIMIT_PER_MIN: '1000',
+                IMAGE_LIMIT: '0', VIDEO_LIMIT: '0', CHAT_LIMIT: '0', MOTION_LIMIT: '0'
+            },
+            store: createMemoryStore(), now: () => 1700000000000, log: () => {},
+            fetchImpl: async (url, init) => {
+                const u = String(url);
+                if (u.includes('/rest/v1/app_settings')) {
+                    return new Response(JSON.stringify(Object.keys(settings).map(k => ({ key: k, value: settings[k] }))),
+                        { status: 200, headers: { 'content-type': 'application/json' } });
+                }
+                const auth = (init.headers && init.headers.Authorization) || '';
+                seen.push(auth);
+                const st = statusFor(auth, seen.length);
+                return new Response(st === 200 ? '{}' : '{"error":{"message":"up"}}',
+                    { status: st, headers: { 'content-type': 'application/json' } });
+            }
+        });
+        return { handle, seen };
+    }
+
+    /* 1re clé en 429 → bascule immédiate sur la clé suivante, succès. */
+    const ph1 = poolHarness({ provider_api_key_pool: poolJSON },
+        auth => auth.indexOf(POOL[0]) !== -1 ? 429 : 200);
+    const poolR1 = await ph1.handle(mkTool('/v1/images/generations'));
+    check('429 sur la clé 1 → tentative de la clé 2', ph1.seen.length === 2, ph1.seen.length + ' appel(s)');
+    check('clé 1 tentée puis bascule', ph1.seen[0] === 'Bearer ' + POOL[0] && ph1.seen[1] === 'Bearer ' + POOL[1],
+        ph1.seen.join(' | '));
+    check('requête réussie après rotation', poolR1.status === 200, poolR1.status);
+
+    /* Toutes les clés en 429 → on essaie TOUTES (pool + secret serveur en
+       dernier ressort), puis on renvoie le 429. */
+    const ph2 = poolHarness({ provider_api_key_pool: poolJSON }, () => 429);
+    const poolR2 = await ph2.handle(mkTool('/v1/images/generations'));
+    check('429 global → les 4 clés du pool + le secret ont été tentés', ph2.seen.length === 5, ph2.seen.length + ' appel(s)');
+    check('chaque clé exactement une fois',
+        POOL.every(k => ph2.seen.filter(a => a === 'Bearer ' + k).length === 1), ph2.seen.join(' | '));
+    check('429 renvoyé tel quel au client', poolR2.status === 429, poolR2.status);
+
+    /* Cooldown : la clé 1 (429) est sautée à la requête suivante. */
+    const ph3 = poolHarness({ provider_api_key_pool: poolJSON },
+        auth => auth.indexOf(POOL[0]) !== -1 ? 429 : 200);
+    await ph3.handle(mkTool('/v1/images/generations'));
+    const before3 = ph3.seen.length;
+    await ph3.handle(mkTool('/v1/images/generations'));
+    check('clé en cooldown (60 s) sautée à la requête suivante',
+        ph3.seen.length === before3 + 1 && ph3.seen[before3] === 'Bearer ' + POOL[1],
+        ph3.seen.slice(before3).join(' | '));
+
+    /* 401 : clé refusée mise en pause, bascule sur la suivante. */
+    const ph4 = poolHarness({ provider_api_key_pool: poolJSON },
+        auth => auth.indexOf(POOL[0]) !== -1 ? 401 : 200);
+    const poolR4 = await ph4.handle(mkTool('/v1/images/generations'));
+    check('401 sur la clé 1 → bascule clé 2', ph4.seen.length === 2 && ph4.seen[1] === 'Bearer ' + POOL[1], ph4.seen.join(' | '));
+    check('requête réussie après refus d\'authentification', poolR4.status === 200, poolR4.status);
+    await ph4.handle(mkTool('/v1/images/generations'));
+    check('clé refusée (401) en pause 15 min', ph4.seen[ph4.seen.length - 1] === 'Bearer ' + POOL[1],
+        ph4.seen.join(' | '));
+
+    /* Cascade : dédiée outil > pool > partagée > secret serveur. */
+    const ph5 = poolHarness({ provider_api_key_pool: poolJSON, provider_api_key_image: KEYS.image },
+        () => 200);
+    await ph5.handle(mkTool('/v1/images/generations'));
+    check('clé dédiée outil prioritaire sur le pool', ph5.seen[0] === 'Bearer ' + KEYS.image, ph5.seen[0]);
+    const ph6 = poolHarness({ provider_api_key: KEYS.shared }, () => 200);
+    await ph6.handle(mkTool('/v1/videos'));
+    check('pool vide → clé partagée (repli)', ph6.seen[0] === 'Bearer ' + KEYS.shared, ph6.seen[0]);
+    const ph7 = poolHarness({ provider_api_key_pool: '{pas-du-json' }, () => 200);
+    await ph7.handle(mkTool('/v1/videos'));
+    check('pool corrompu → repli clé partagée/secret sans plantage',
+        ph7.seen[0] === 'Bearer secret-CLI', ph7.seen[0]);
+    const ph8 = poolHarness({ provider_api_key_pool: JSON.stringify([{ key: POOL[0], active: false }, { key: POOL[1] }]) },
+        () => 200);
+    await ph8.handle(mkTool('/v1/videos'));
+    check('clé marquée inactive ignorée du pool', ph8.seen[0] === 'Bearer ' + POOL[1], ph8.seen[0]);
+
+    check('SETTINGS_KEYS : provider_api_key reste en 1re position',
+        /SETTINGS_KEYS = \[\s*'provider_api_key'/.test(readFileSync(join(PROJECT, 'supabase/functions/lsv-gateway/core.mjs'), 'utf8')));
+    check('pool lu par la passerelle (clé dans SETTINGS_KEYS)',
+        /'provider_api_key_mistral', 'provider_api_key_pool'/.test(readFileSync(join(PROJECT, 'supabase/functions/lsv-gateway/core.mjs'), 'utf8')));
+    const poolSql = readFileSync(join(PROJECT, 'supabase/upgrade-key-pool.sql'), 'utf8');
+    check('migration upgrade-key-pool.sql fournie et idempotente',
+        poolSql.indexOf("'provider_api_key_pool'") !== -1 &&
+        /drop constraint if exists app_settings_key_check/.test(poolSql) &&
+        /alter table public\.app_settings/.test(poolSql));
+
     console.log('\n=== 22. CONCURRENCE MULTI-UTILISATEURS (schéma SQL) ===');
     /* Plusieurs utilisateurs peuvent monter en parallèle : les quotas doivent
        rester justes. La garantie vient de `consume_quota`, une fonction

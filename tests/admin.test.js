@@ -393,48 +393,46 @@ async function login(dom, email, password) {
     check('déconnexion → login', !w.document.getElementById('auth-screen').classList.contains('hidden'));
     check('données effacées après logout', w.document.getElementById('kpi-grid').innerHTML.indexOf('kpi-value') === -1 || w.document.getElementById('admin-app').classList.contains('hidden'));
 
-    console.log('\n=== I. INSCRIPTION DEPUIS L ÉCRAN CONNEXION ===');
+    console.log('\n=== I. AUCUNE INSCRIPTION DEPUIS L ÉCRAN CONNEXION ===');
+    /* Sécurité du back-office : l'écran /admin ne propose AUCUNE création
+       de compte. Vérifications négatives : élément absent du DOM, code
+       sans signUp, et la soumission n'émet QUE signInWithPassword. */
     t = await load(inject(src, CONFIG_OK));
     let wi = t.dom.window;
-    check('champ nom masqué en mode connexion', wi.document.getElementById('login-name-field').classList.contains('hidden'));
-    wi.document.getElementById('signup-toggle').dispatchEvent(new wi.Event('click', { bubbles: true }));
-    await sleep(80);
-    check('titre = Créer un compte', wi.document.getElementById('auth-title').textContent === 'Créer un compte');
-    check('indice d inscription visible', !wi.document.getElementById('signup-hint').classList.contains('hidden'));
-    check('champ nom complet visible en inscription', !wi.document.getElementById('login-name-field').classList.contains('hidden'));
-    check('bouton = Créer le compte', /Créer le compte/.test(wi.document.getElementById('login-btn').textContent));
-    check('libellé inversé (j ai déjà un compte)', /déjà un compte/.test(wi.document.getElementById('signup-toggle').textContent));
-    check('autocomplete = new-password', wi.document.getElementById('login-password').getAttribute('autocomplete') === 'new-password');
-    check('login form masqué avant inscription', wi.document.getElementById('admin-app').classList.contains('hidden'));
+    const adminJsSrc = fs.readFileSync(path.join(PROJECT, 'admin', 'admin.js'), 'utf8');
+    check('aucun bouton « Créer un compte »', !wi.document.getElementById('signup-toggle'));
+    check('aucun indice d inscription', !wi.document.getElementById('signup-hint'));
+    check('aucun champ nom complet', !wi.document.getElementById('login-name-field') && !wi.document.getElementById('login-name'));
+    check('titre = Back-office (jamais « Créer un compte »)', wi.document.getElementById('auth-title').textContent === 'Back-office', wi.document.getElementById('auth-title').textContent);
+    check('bouton = Se connecter', /Se connecter/.test(wi.document.getElementById('login-btn').textContent), wi.document.getElementById('login-btn').textContent);
+    check('autocomplete courant (pas new-password)', wi.document.getElementById('login-password').getAttribute('autocomplete') === 'current-password');
+    check('admin.js sans auth.signUp', !/auth\.signUp/.test(adminJsSrc));
+    check('admin.js sans setMode', !/function setMode/.test(adminJsSrc));
+    check('login form seul mode restant', wi.document.getElementById('login-form') !== null);
+    check('dashboard fermé avant connexion', wi.document.getElementById('admin-app').classList.contains('hidden'));
 
-    wi.document.getElementById('login-email').value = NEW_EMAIL;
-    wi.document.getElementById('login-password').value = 'mot-de-passe-test';
+    /* Instrumente le faux client : la soumission ne doit déclencher QUE la
+       connexion — jamais signUp, même avec des identifiants valides. */
+    let signInCalled = false;
+    let signUpCalled = false;
+    const authApi = wi.supabase._api.auth;
+    const origSignIn = authApi.signInWithPassword;
+    authApi.signInWithPassword = function (creds) {
+        signInCalled = true;
+        return origSignIn.call(this, creds);
+    };
+    authApi.signUp = function () {
+        signUpCalled = true;
+        return Promise.resolve({ data: { user: null, session: null }, error: { message: 'signUp interdit' } });
+    };
+    wi.document.getElementById('login-email').value = GOOD_EMAIL;
+    wi.document.getElementById('login-password').value = GOOD_PASSWORD;
     wi.document.getElementById('login-form').dispatchEvent(new wi.Event('submit', { bubbles: true, cancelable: true }));
-    await sleep(200);
-    check('inscription sans nom refusée', /Nom complet requis/i.test(wi.document.getElementById('login-error').textContent), wi.document.getElementById('login-error').textContent);
-    check('dashboard fermé sans nom', wi.document.getElementById('admin-app').classList.contains('hidden'));
-
-    wi.document.getElementById('login-name').value = 'Jean Nouveau';
-    wi.document.getElementById('login-form').dispatchEvent(new wi.Event('submit', { bubbles: true, cancelable: true }));
-    await sleep(500);
-    check('inscription → dashboard (liste blanche)', !wi.document.getElementById('admin-app').classList.contains('hidden'));
-    check('e-mail du nouveau compte affiché', wi.document.getElementById('admin-email').textContent === NEW_EMAIL, wi.document.getElementById('admin-email').textContent);
-    const meta = wi.supabase._api._session && wi.supabase._api._session.user.user_metadata;
-    check('nom complet transmis à Supabase Auth', meta && meta.full_name === 'Jean Nouveau', JSON.stringify(meta));
-
-    const t2 = await load(inject(src, CONFIG_OK));
-    const wc = t2.dom.window;
-    wc.document.getElementById('signup-toggle').dispatchEvent(new wc.Event('click', { bubbles: true }));
-    await sleep(60);
-    wc.document.getElementById('login-name').value = 'Confirme Toi';
-    wc.document.getElementById('login-email').value = CONFIRM_EMAIL;
-    wc.document.getElementById('login-password').value = 'mot-de-passe-test';
-    wc.document.getElementById('login-form').dispatchEvent(new wc.Event('submit', { bubbles: true, cancelable: true }));
-    await sleep(450);
-    check('confirmation e-mail demandée', /confirme ton e-mail/i.test(wc.document.getElementById('auth-status').textContent), wc.document.getElementById('auth-status').textContent);
-    check('dashboard fermé en attente de confirmation', wc.document.getElementById('admin-app').classList.contains('hidden'));
-    check('retour au mode connexion', /Créer un compte/.test(wc.document.getElementById('signup-toggle').textContent));
-    check('aucune erreur console (inscription)', t2.errors.length === 0, t2.errors.join('|'));
+    await sleep(400);
+    check('connexion validée (signInWithPassword)', signInCalled && !wi.document.getElementById('admin-app').classList.contains('hidden'));
+    check('aucun appel à signUp', !signUpCalled);
+    check('e-mail admin affiché', wi.document.getElementById('login-email').value === GOOD_EMAIL);
+    check('aucune erreur console (écran admin sans inscription)', t.errors.length === 0, t.errors.join('|'));
 
     console.log('\n=== J. COMPTE HORS LISTE BLANCHE ===');
     t = await load(inject(src, CONFIG_OK));
@@ -562,8 +560,9 @@ async function login(dom, email, password) {
         upgradeSql.indexOf("'provider_api_key_mistral'") !== -1 &&
         /drop constraint if exists app_settings_key_check/.test(upgradeSql) &&
         /alter table public\.app_settings/.test(upgradeSql));
-    check('contrainte du schéma déjà enrichie (16 clés)', SCHEMA_KEYS.length === 16 &&
-        SCHEMA_KEYS.indexOf('provider_api_key_mistral') !== -1, SCHEMA_KEYS.length);
+    check('contrainte du schéma déjà enrichie (17 clés)', SCHEMA_KEYS.length === 17 &&
+        SCHEMA_KEYS.indexOf('provider_api_key_mistral') !== -1 &&
+        SCHEMA_KEYS.indexOf('provider_api_key_pool') !== -1, SCHEMA_KEYS.length);
 
     wm.document.getElementById('mistral-key-input').value = 'court';
     wm.document.getElementById('mistral-key-save').dispatchEvent(new wm.Event('click', { bubbles: true }));
@@ -599,6 +598,80 @@ async function login(dom, email, password) {
     check('clé retirée → statut initial', /non configurée/i.test(mistralStatus()), mistralStatus().slice(0, 140));
     check('ligne supprimée de la base', !wm.__SETTINGS.provider_api_key_mistral);
     check('aucune erreur console (clé Mistral)', t.errors.length === 0, t.errors.join('|'));
+
+    console.log('\n=== L4. POOL DE CLÉS INTERCHANGEABLES ===');
+    /* Au moins 4 clés ajoutées depuis le back-office, stockées dans
+       app_settings (JSON), gérées une à une. Jamais la valeur complète
+       affichée ni journalisée. Exige supabase/upgrade-key-pool.sql. */
+    t = await load(inject(src, CONFIG_OK));
+    const wp = t.dom.window;
+    await login(t, GOOD_EMAIL, GOOD_PASSWORD);
+    await sleep(500);
+    wp.document.querySelector('.nav-item[data-page="settings"]').dispatchEvent(new wp.Event('click', { bubbles: true }));
+    await sleep(350);
+    const poolText = () => wp.document.getElementById('page-settings').textContent.replace(/\s+/g, ' ');
+    const poolStatus = () => wp.document.getElementById('pool-keys-status').textContent.replace(/\s+/g, ' ');
+    check('carte « Pool de clés » présente',
+        !!wp.document.getElementById('pool-key-add') && !!wp.document.getElementById('pool-key-clear') &&
+        !!wp.document.getElementById('pool-key-input') && !!wp.document.getElementById('pool-key-label') &&
+        !!wp.document.getElementById('pool-keys-list') && !!wp.document.getElementById('pool-keys-count'));
+    check('migration rappelée dans la carte', /upgrade-key-pool\.sql/.test(poolText()));
+    check('rotation annoncée (429 / 401)', /429/.test(poolText()) && /401/.test(poolText()));
+    check('état initial : 0 clé', /0 clé/.test(wp.document.getElementById('pool-keys-count').textContent),
+        wp.document.getElementById('pool-keys-count').textContent);
+    check('invitation à ajouter 4 clés', /au moins 4/.test(wp.document.getElementById('pool-keys-list').textContent),
+        wp.document.getElementById('pool-keys-list').textContent.slice(0, 120));
+
+    wp.document.getElementById('pool-key-input').value = 'court';
+    wp.document.getElementById('pool-key-add').dispatchEvent(new wp.Event('click', { bubbles: true }));
+    await sleep(120);
+    check('clé trop courte refusée', /8 caractères/.test(wp.document.getElementById('toast-text').textContent),
+        wp.document.getElementById('toast-text').textContent);
+    check('rien enregistré après refus', !wp.__SETTINGS.provider_api_key_pool);
+
+    const POOL_KEYS = ['pool-cle-aaaa1111', 'pool-cle-bbbb2222', 'pool-cle-cccc3333', 'pool-cle-dddd4444'];
+    for (let i = 0; i < POOL_KEYS.length; i++) {
+        wp.document.getElementById('pool-key-input').value = POOL_KEYS[i];
+        wp.document.getElementById('pool-key-label').value = 'Clé ' + (i + 1);
+        wp.document.getElementById('pool-key-add').dispatchEvent(new wp.Event('click', { bubbles: true }));
+        await sleep(300);
+    }
+    const poolVal = () => { try { return JSON.parse(wp.__SETTINGS.provider_api_key_pool.value); } catch (e) { return null; } };
+    check('4 clés persistées en base (JSON)', poolVal() && poolVal().length === 4, JSON.stringify(poolVal() || null).slice(0, 160));
+    check('valeur exacte stockée côté serveur', poolVal() && poolVal()[0].key === POOL_KEYS[0]);
+    check('badge = 4 clés', wp.document.getElementById('pool-keys-count').textContent === '4 clés',
+        wp.document.getElementById('pool-keys-count').textContent);
+    check('rotation active annoncée', /active/i.test(poolStatus()), poolStatus().slice(0, 160));
+    const poolListHTML = wp.document.getElementById('pool-keys-list').innerHTML;
+    check('clés masquées dans la liste (4 derniers caractères)',
+        /••••••••1111/.test(poolListHTML) && !/pool-cle-aaaa1111/.test(poolListHTML), poolListHTML.slice(0, 200));
+    check('libellés affichés', /Clé 1/.test(poolListHTML) && /Clé 4/.test(poolListHTML));
+    check('journal sans la valeur des clés',
+        (wp.__LOGS || []).some(l => l.action === 'cle_pool_ajoutee') &&
+        !(wp.__LOGS || []).some(l => JSON.stringify(l).indexOf('pool-cle-aaaa1111') !== -1),
+        JSON.stringify((wp.__LOGS || [])[0] || {}).slice(0, 140));
+
+    wp.document.getElementById('pool-key-input').value = POOL_KEYS[0];
+    wp.document.getElementById('pool-key-add').dispatchEvent(new wp.Event('click', { bubbles: true }));
+    await sleep(250);
+    check('doublon refusé', /déjà dans le pool/.test(wp.document.getElementById('toast-text').textContent),
+        wp.document.getElementById('toast-text').textContent);
+    check('toujours 4 clés après doublon', poolVal().length === 4);
+
+    wp.document.querySelector('#pool-keys-list [data-pool-del="3"]').dispatchEvent(new wp.Event('click', { bubbles: true }));
+    await sleep(300);
+    check('retrait individuel → 3 clés', poolVal() && poolVal().length === 3, JSON.stringify(poolVal() || null));
+    check('badge mis à jour', /3 clés/.test(wp.document.getElementById('pool-keys-count').textContent),
+        wp.document.getElementById('pool-keys-count').textContent);
+    check('alerte sous le minimum', /3 \/ 4 minimum/.test(poolStatus()), poolStatus().slice(0, 160));
+
+    wp.document.getElementById('pool-key-clear').dispatchEvent(new wp.Event('click', { bubbles: true }));
+    await sleep(300);
+    check('pool vidé → ligne supprimée', !wp.__SETTINGS.provider_api_key_pool);
+    check('invitation à ré-ajouter affichée', /au moins 4/.test(wp.document.getElementById('pool-keys-list').textContent));
+    check('aucune clé complète dans toute la page',
+        !/pool-cle-aaaa1111|pool-cle-bbbb2222|pool-cle-cccc3333|pool-cle-dddd4444/.test(wp.document.getElementById('admin-app').innerHTML));
+    check('aucune erreur console (pool de clés)', t.errors.length === 0, t.errors.join('|'));
 
     console.log('\n=== M. PAGE UTILISATEURS ===');
     t = await load(inject(src, CONFIG_OK));

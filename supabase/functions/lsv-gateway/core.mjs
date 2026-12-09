@@ -415,7 +415,7 @@ export function createHandler(options = {}) {
     const SETTINGS_KEYS = [
         'provider_api_key', 'provider_api_key_image',
         'provider_api_key_video', 'provider_api_key_chat',
-        'provider_api_key_mistral'
+        'provider_api_key_mistral', 'provider_api_key_pool'
     ].concat(QUOTA_KEYS);
     const SETTINGS_CACHE_MS = 30000;
     let settingsCache = { at: -1, map: null };
@@ -486,17 +486,99 @@ export function createHandler(options = {}) {
         return classifyRequest(path, method) || '';
     }
 
-    /** Résout la clé pour un outil : clé dédiée → clé partagée → secret. */
-    async function resolveKey(kind) {
+    /* ── Pool de clés interchangeables (provider_api_key_pool) ──────────────
+       Format JSON dans app_settings : [{"key":"sk-…","label":"…","active":true}]
+       (aussi accepté : tableau de chaînes). Ajouté depuis /admin → Paramètres.
+       Rotation côté serveur, même mécanisme que le code source Studio Film :
+         - 429 (rate limit)  → cooldown 60 s pour cette clé, clé suivante ;
+         - 401/403 (refusée) → cooldown 15 min pour cette clé, clé suivante ;
+         - autres réponses   → pas de retry (le corps amont est déjà lu).
+       L'état de cooldown vit en mémoire d'isolate : il disparaît au
+       redéploy, jamais en base (une clé remise à niveau repart propre). */
+    const KEY_COOLDOWN_429_MS = 60 * 1000;
+    const KEY_COOLDOWN_AUTH_MS = 15 * 60 * 1000;
+    const keyCooldowns = new Map();
+
+    function maskKey(k) {
+        const s = String(k || '');
+        return '••••' + s.slice(-4);
+    }
+
+    /** Parse le pool JSON → tableau des clés ACTIVES (ordonnées). */
+    function parseKeyPool(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return [];
+        let data;
+        try { data = JSON.parse(s); } catch (e) { return []; }
+        if (!Array.isArray(data)) return [];
+        const out = [];
+        data.forEach(item => {
+            if (typeof item === 'string') {
+                const k = item.trim();
+                if (k) out.push(k);
+                return;
+            }
+            if (!item || typeof item !== 'object') return;
+            const k = String(item.key || '').trim();
+            if (k && item.active !== false) out.push(k);
+        });
+        return out;
+    }
+
+    /* Candidats dans l'ordre de la cascade :
+       clé dédiée de l'outil (prioritaire, seul candidat) → pool actif →
+       clé partagée (secours) → secret serveur AGNES_API_KEY. */
+    async function resolveKeyCandidates(kind) {
         const envKey = (env.AGNES_API_KEY || '').trim();
         const k = String(kind || '');
-        if (!supaUrl || !svcKey) return envKey;
+        if (!supaUrl || !svcKey) return envKey ? [envKey] : [];
         const map = await allSettings();
         if (k) {
             const dedicated = String(map['provider_api_key_' + k] || '').trim();
-            if (dedicated) return dedicated;
+            if (dedicated) return [dedicated];
         }
-        return String(map.provider_api_key || '').trim() || envKey;
+        const out = parseKeyPool(map.provider_api_key_pool);
+        const shared = String(map.provider_api_key || '').trim();
+        if (shared && out.indexOf(shared) === -1) out.push(shared);
+        if (envKey && out.indexOf(envKey) === -1) out.push(envKey);
+        return out;
+    }
+
+    /** Première clé disponible (sondes de disponibilité) : celles en cooldown
+        passent après les autres, mais servent toujours si toutes sont en
+        cooldown (le cooldown est un avertissement, pas un refus définitif). */
+    async function resolveKey(kind) {
+        const keys = await resolveKeyCandidates(kind);
+        if (!keys.length) return '';
+        const t = now();
+        const fresh = keys.filter(k => (keyCooldowns.get(k) || 0) <= t);
+        return (fresh[0] || keys[0]);
+    }
+
+    /* Appel amont avec rotation : `buildRequest(clé)` doit renvoyer la
+       Response du fournisseur (exception réseau propagée → 502 comme avant). */
+    async function fetchWithKeyPool(keys, buildRequest) {
+        const t = now();
+        let list = keys.filter(k => (keyCooldowns.get(k) || 0) <= t);
+        if (!list.length) list = keys.slice(); /* tout en cooldown : on tente quand même */
+        let lastRes = null;
+        for (let i = 0; i < list.length; i++) {
+            const key = list[i];
+            const res = await buildRequest(key);
+            lastRes = res;
+            if (res.status === 429) {
+                keyCooldowns.set(key, now() + KEY_COOLDOWN_429_MS);
+                log('pool-cle-429', maskKey(key), (i + 1) + '/' + list.length);
+                continue;
+            }
+            if (res.status === 401 || res.status === 403) {
+                keyCooldowns.set(key, now() + KEY_COOLDOWN_AUTH_MS);
+                log('pool-cle-refusee', maskKey(key), String(res.status));
+                continue;
+            }
+            return res;
+        }
+        return lastRes;
     }
 
     /* ── Clé Mistral ────────────────────────────────────────────────────────
@@ -959,8 +1041,16 @@ export function createHandler(options = {}) {
               fournisseur qu'on ne peut même pas joindre. */
         const toMistral = requestsMistral(path, body);
         const providerBase = toMistral ? mistralBase : agnesBase;
-        const providerKey = toMistral ? await resolveMistralKey() : await resolveKey(keyKind(path, request.method));
-        if (!providerKey) {
+        /* Candidats (pool compris) résolus APRÈS lecture du corps parce que
+           c'est le MODÈLE demandé qui décide de la destination. Les clés
+           injectées sont TOUJOURS celles du fournisseur réellement contacté :
+           ni Agnes chez Mistral, ni Mistral chez Agnes. Échec ici = 503 AVANT
+           tout prélèvement de quota : aucune unité n'est engagée pour un
+           fournisseur qu'on ne peut même pas joindre. */
+        const providerKeys = toMistral
+            ? [await resolveMistralKey()].filter(Boolean)
+            : await resolveKeyCandidates(keyKind(path, request.method));
+        if (!providerKeys.length) {
             log('clé du fournisseur absente (back-office ou secret serveur)', reqId, toMistral ? 'mistral' : 'agnes');
             return json(503, MSG_NO_KEY, h);
         }
@@ -1088,21 +1178,23 @@ export function createHandler(options = {}) {
             if (media.converted) body = media.body;
         }
 
-        const fwdHeaders = {
-            /* La clé du fournisseur est injectée ICI, côté serveur. Aucune
-               authorization du client n'est transmise. */
-            'Authorization': 'Bearer ' + providerKey,
-            'Content-Type': request.headers.get('content-type') || 'application/json',
-            'Accept': request.headers.get('accept') || 'application/json'
-        };
+        const fwdContentType = request.headers.get('content-type') || 'application/json';
+        const fwdAccept = request.headers.get('accept') || 'application/json';
 
         let res;
         try {
-            res = await doFetch(providerBase + path + url.search, {
+            /* La clé du fournisseur est injectée ICI, côté serveur. Aucune
+               authorization du client n'est transmise. La rotation tente les
+               candidats du pool dans l'ordre (429/401 → clé suivante). */
+            res = await fetchWithKeyPool(providerKeys, (key) => doFetch(providerBase + path + url.search, {
                 method: request.method,
-                headers: fwdHeaders,
+                headers: {
+                    'Authorization': 'Bearer ' + key,
+                    'Content-Type': fwdContentType,
+                    'Accept': fwdAccept
+                },
                 body: body || undefined
-            });
+            }));
         } catch (e) {
             log('amont-reseau', reqId, (e && e.message) || 'erreur');
             /* La requête n'a JAMAIS atteint le fournisseur : le quota revient. */

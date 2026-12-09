@@ -31,10 +31,6 @@
         <p class="auth-sub">Accès réservé à l'administrateur. Les identifiants sont vérifiés côté serveur (Supabase Auth) — aucun mot de passe n'est stocké dans le navigateur.</p>
 
         <form id="login-form" autocomplete="on">
-            <label class="field hidden" id="login-name-field">
-                <span class="field-label">Nom complet</span>
-                <input type="text" id="login-name" name="name" autocomplete="name" maxlength="80" placeholder="Ton nom">
-            </label>
             <label class="field">
                 <span class="field-label">E-mail</span>
                 <input type="email" id="login-email" name="email" autocomplete="username" required placeholder="admin@exemple.com">
@@ -47,11 +43,6 @@
             <button type="submit" class="btn btn-primary btn-block" id="login-btn">
                 <span class="ms">lock</span> Se connecter
             </button>
-            <button type="button" class="auth-switch" id="signup-toggle">Créer un compte</button>
-            <div class="auth-hint hidden" id="signup-hint">
-                Nom complet, e-mail et mot de passe (6 caractères minimum).
-                L'accès aux statistiques reste réservé aux e-mails de la liste blanche.
-            </div>
         </form>
 
         <div class="auth-foot">
@@ -341,6 +332,39 @@
                         <div class="card-header"><div class="card-title"><span class="ms">account_circle</span> Session</div></div>
                         <div class="kv" id="settings-session"></div>
                         <button class="btn btn-ghost btn-block" id="settings-logout" style="margin-top:1rem"><span class="ms">logout</span> Se déconnecter</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <div class="card-title"><span class="ms">layers</span> Pool de clés (4 minimum)</div>
+                        <span class="badge" id="pool-keys-count">—</span>
+                    </div>
+                    <div class="info-block">
+                        Au moins <strong>4 clés</strong> du fournisseur Agnes, ajoutées une à une
+                        ci-dessous. La passerelle <strong>tourne entre elles</strong> : en cas de
+                        rate limit (429) elle bascule sur la clé suivante pendant 60 s, et une clé
+                        refusée (401/403) est mise en pause 15 min. Cascade côté serveur :
+                        clé dédiée de l'outil → <strong>pool</strong> → clé partagée → secret serveur.
+                        Migration à exécuter une seule fois dans le SQL Editor :
+                        <strong>supabase/upgrade-key-pool.sql</strong>. Stockées
+                        <strong>côté serveur</strong> uniquement — la valeur complète n'est jamais
+                        affichée ni journalisée ; effective sous ~30 s.
+                    </div>
+                    <div class="kv" id="pool-keys-status"></div>
+                    <div class="pool-list" id="pool-keys-list"></div>
+                    <div class="quota-grid" style="margin-top:1rem">
+                        <label class="field">
+                            <span class="field-label">Nouvelle clé</span>
+                            <input type="password" id="pool-key-input" autocomplete="off" spellcheck="false" placeholder="colle une clé Agnes (8 car. min.)">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Libellé (optionnel)</span>
+                            <input type="text" id="pool-key-label" autocomplete="off" maxlength="40" placeholder="ex. : Clé 1">
+                        </label>
+                    </div>
+                    <div class="key-actions">
+                        <button class="btn btn-primary" id="pool-key-add" type="button"><span class="ms">add</span> Ajouter la clé</button>
+                        <button class="btn btn-ghost" id="pool-key-clear" type="button"><span class="ms">delete</span> Vider le pool</button>
                     </div>
                 </div>
                 <div class="card">

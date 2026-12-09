@@ -258,7 +258,7 @@ async function load(html, url) {
     check('message clair si identifiants invalides',
         /Identifiants incorrects/i.test(wb.LSV.services.account.friendly('Invalid login credentials')),
         wb.LSV.services.account.friendly('Invalid login credentials'));
-    check('admin.js permet la création de compte', /auth\.signUp/.test(adminJs));
+    check('admin.js sans création de compte (sécurité back-office)', !/auth\.signUp/.test(adminJs));
     check('aucun lien statique vers le back-office', !doc.getElementById('account-admin').hasAttribute('href'));
 
     // Échec de connexion → message utilisateur générique (§11)

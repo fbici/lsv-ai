@@ -108,10 +108,13 @@ grant insert on public.analytics_events to anon, authenticated;
 grant select on public.analytics_events to authenticated;
 
 -- ── Réglages applicatifs (clés du fournisseur + quotas, back-office) ───────
--- Clés : une DÉDIÉE par outil (images / vidéos / chat) + une clé partagée de
--- secours (provider_api_key) utilisée si la clé de l'outil est vide, et pour
--- le module Motion. La passerelle les lit avec la clé de service du projet :
--- elles ne sont JAMAIS exposées aux visiteurs (aucun droit pour anon).
+-- Clés : un POOL de clés interchangeables (provider_api_key_pool, JSON
+-- [{key,label,active}] — au moins 4 recommandées, rotation automatique côté
+-- passerelle avec bascule en cas de 429/401) + une clé DÉDIÉE par outil
+-- (images / vidéos / chat) prioritaire sur le pool + une clé partagée de
+-- secours (provider_api_key) si le pool est vide, et pour le module Motion.
+-- La passerelle les lit avec la clé de service du projet : elles ne sont
+-- JAMAIS exposées aux visiteurs (aucun droit pour anon).
 -- Quotas : valeurs journalières par compte, réglées dans /admin.
 create table if not exists public.app_settings (
     key         text primary key,
@@ -123,6 +126,7 @@ create table if not exists public.app_settings (
         'provider_api_key_video',
         'provider_api_key_chat',
         'provider_api_key_mistral',
+        'provider_api_key_pool',
         'quota_enabled',
         'quota_suspended',
         'quota_image_daily',

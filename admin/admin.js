@@ -2,8 +2,10 @@
    LSV.ai — Back-office Admin
    ───────────────────────────────────────────────────────────────────────────
    • Authentification réelle via Supabase Auth (vérification côté serveur,
-     mots de passe hachés, JWT) — aucun identifiant dans ce fichier.
-   • Connexion ET création de compte (signUp) depuis cet écran.
+      mots de passe hachés, JWT) — aucun identifiant dans ce fichier.
+   • Connexion UNIQUEMENT depuis cet écran : aucune création de compte n'y
+      est proposée (le back-office ne doit jamais ressembler à une page
+      d'inscription publique — voir la liste blanche ci-dessous).
    • Liste blanche : la lecture des stats est conditionnée à is_admin()
      (table public.admin_emails) — un compte non autorisé reste sur l'écran
      de connexion avec un message explicite, sans aucune donnée affichée.
@@ -22,10 +24,10 @@
         client: null,
         user: null,
         session: null,
-        mode: 'login', // 'login' | 'signup'
         isAdmin: false,
         checking: false,
         rows: [],
+        pool: [],
         users: [],
         actions: [],
         logs: [],
@@ -171,20 +173,15 @@
     function friendlyAuthError(message) {
         var m = String(message || '').toLowerCase();
         if (m.indexOf('invalid login') !== -1) return 'Identifiants incorrects.';
-        if (m.indexOf('already registered') !== -1 || m.indexOf('user already') !== -1) return 'Compte déjà existant : connecte-toi.';
-        if (m.indexOf('password should be at least') !== -1 || m.indexOf('password is too short') !== -1) return 'Mot de passe : 6 caractères minimum.';
-        if (m.indexOf('signup') !== -1 && m.indexOf('disabled') !== -1) return 'Inscriptions désactivées sur ce projet Supabase.';
         if (m.indexOf('email not confirmed') !== -1) return 'E-mail non confirmé : clique sur le lien reçu puis reconnecte-toi.';
         if (m.indexOf('rate limit') !== -1 || m.indexOf('too many') !== -1) return 'Trop de tentatives, réessaie plus tard.';
         if (m.indexOf('fetch') !== -1 || m.indexOf('network') !== -1) return 'Impossible de joindre Supabase (réseau).';
         return message || 'Échec de la connexion.';
     }
 
-    /* Mode connexion / création de compte ─────────────────────────────── */
+    /* Connexion (aucun mode inscription sur cet écran) ───────────────────── */
     function buttonLabel() {
-        return State.mode === 'signup'
-            ? '<span class="ms">person_add</span> Créer le compte'
-            : '<span class="ms">lock</span> Se connecter';
+        return '<span class="ms">lock</span> Se connecter';
     }
     function setBusy(btn, busy) {
         btn.disabled = busy;
@@ -192,64 +189,20 @@
             ? '<span class="ms">progress_activity</span> Vérification…'
             : buttonLabel();
     }
-    function setMode(mode) {
-        State.mode = mode === 'signup' ? 'signup' : 'login';
-        var signup = State.mode === 'signup';
-        $('login-btn').innerHTML = buttonLabel();
-        $('signup-toggle').textContent = signup
-            ? 'J’ai déjà un compte — Se connecter'
-            : 'Créer un compte';
-        $('signup-hint').classList.toggle('hidden', !signup);
-        $('auth-title').textContent = signup ? 'Créer un compte' : 'Back-office';
-        if ($('login-name-field')) $('login-name-field').classList.toggle('hidden', !signup);
-        if (!signup && $('login-name')) $('login-name').value = '';
-        $('login-password').setAttribute('autocomplete', signup ? 'new-password' : 'current-password');
-        $('login-password').setAttribute('placeholder', signup ? '6 caractères minimum' : '••••••••');
-    }
 
     function initAuth() {
         var form = $('login-form');
-        $('signup-toggle').addEventListener('click', function () {
-            setMode(State.mode === 'signup' ? 'login' : 'signup');
-            $('login-error').classList.add('hidden');
-            $('login-email').focus();
-        });
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             var email = $('login-email').value.trim();
             var password = $('login-password').value;
             var btn = $('login-btn');
             if (!State.client) { showLogin('Service d\'authentification indisponible.', 'error'); return; }
-            var call;
-            if (State.mode === 'signup') {
-                var nameEl = $('login-name');
-                var name = nameEl ? nameEl.value.trim() : '';
-                if (!name) {
-                    showLogin('Nom complet requis.', 'error');
-                    if (nameEl) nameEl.focus();
-                    return;
-                }
-                call = State.client.auth.signUp({
-                    email: email,
-                    password: password,
-                    options: { data: { full_name: name } }
-                });
-            } else {
-                call = State.client.auth.signInWithPassword({ email: email, password: password });
-            }
             setBusy(btn, true);
-            call
+            State.client.auth.signInWithPassword({ email: email, password: password })
                 .then(function (res) {
                     setBusy(btn, false);
                     if (res.error) { showLogin(friendlyAuthError(res.error.message), 'error'); return; }
-                    if (State.mode === 'signup') {
-                        var session = res.data && res.data.session;
-                        if (!session) {
-                            setMode('login');
-                            showLogin('Compte créé : confirme ton e-mail (lien reçu), puis connecte-toi.', '');
-                            return;
-                        }
-                    }
                     State.user = res.data.user;
                     onSignedIn();
                 })
@@ -262,6 +215,7 @@
         $('logout-btn').addEventListener('click', doLogout);
         $('settings-logout').addEventListener('click', doLogout);
         initKeyCard();
+    initPoolKeys();
     initToolKeys();
     initMistralKey();
     }
@@ -1101,6 +1055,172 @@
         });
     }
 
+    /* ── Pool de clés interchangeables (provider_api_key_pool) ─────────────
+       Au moins 4 clés du fournisseur Agnes, format JSON dans app_settings :
+       [{"key":"sk-…","label":"Clé 1","active":true}, …].
+       La passerelle tourne entre les clés actives : 429 → bascule 60 s,
+       401/403 → pause 15 min (rotation côté serveur, jamais côté client).
+       Jamais la valeur complète : ni affichée, ni journalisée — seuls le
+       nombre, le libellé et les 4 derniers caractères. Nécessite
+       supabase/upgrade-key-pool.sql (contrainte app_settings_key_check). */
+    var POOL_SETTING_KEY = 'provider_api_key_pool';
+    var POOL_MIN = 4;
+
+    function parsePoolEntries(raw) {
+        try {
+            var data = JSON.parse(String(raw || ''));
+            if (!Array.isArray(data)) return [];
+            return data.filter(function (e) { return e && typeof e === 'object' && String(e.key || '').trim(); });
+        } catch (e) { return []; }
+    }
+
+    function renderPoolKeys() {
+        var el = $('pool-keys-status');
+        var list = $('pool-keys-list');
+        var cnt = $('pool-keys-count');
+        if (!el || !list) return;
+        if (!State.client || !State.isAdmin) {
+            el.innerHTML = kvHTML([['Statut', '<span class="badge err">réservé à l\'administrateur</span>']]);
+            if (cnt) cnt.textContent = '—';
+            list.innerHTML = '';
+            return;
+        }
+        el.innerHTML = kvHTML([['Statut', '<span class="badge">lecture…</span>']]);
+        State.client.from('app_settings')
+            .select('value, updated_at')
+            .eq('key', POOL_SETTING_KEY)
+            .then(function (res) {
+                if (res && res.error) {
+                    if (cnt) cnt.textContent = '—';
+                    el.innerHTML = kvHTML([
+                        ['Statut', '<span class="badge err">base non prête</span>'],
+                        ['Cause', esc(friendlyAuthError(res.error.message)), true],
+                        ['Action', 'exécuter supabase/upgrade-key-pool.sql']
+                    ]);
+                    list.innerHTML = '';
+                    return;
+                }
+                var row = res && res.data && res.data[0];
+                var entries = row ? parsePoolEntries(row.value) : [];
+                State.pool = entries;
+                var enough = entries.length >= POOL_MIN;
+                if (cnt) {
+                    cnt.textContent = entries.length + ' clé' + (entries.length > 1 ? 's' : '');
+                    cnt.className = 'badge ' + (enough ? 'ok' : (entries.length ? '' : 'err'));
+                }
+                el.innerHTML = kvHTML([
+                    ['Clés enregistrées', '<span class="badge ' + (enough ? 'ok' : (entries.length ? '' : 'err')) + '">' +
+                        entries.length + (enough ? '' : ' / ' + POOL_MIN + ' minimum') + '</span>'],
+                    ['Rotation passerelle', entries.length ? 'active (429 → 60 s, 401/403 → 15 min)' : 'inerte (repli clé partagée → secret serveur)'],
+                    ['Modifié', row && row.updated_at ? fmtDateTime(row.updated_at) : '-']
+                ]);
+                renderPoolList(entries);
+            })
+            .catch(function (e) {
+                if (cnt) cnt.textContent = '—';
+                el.innerHTML = kvHTML([
+                    ['Statut', '<span class="badge err">lecture impossible</span>'],
+                    ['Détail', esc((e && e.message) || 'réseau'), true]
+                ]);
+            });
+    }
+
+    function renderPoolList(entries) {
+        var list = $('pool-keys-list');
+        if (!list) return;
+        if (!entries.length) {
+            list.innerHTML = '<div class="pool-empty">Aucune clé : ajoute au moins ' + POOL_MIN +
+                ' clés pour activer la rotation côté serveur.</div>';
+            return;
+        }
+        list.innerHTML = entries.map(function (e, i) {
+            var k = String(e.key || '');
+            var mask = '••••••••' + esc(k.slice(-4));
+            var label = e.label ? esc(String(e.label)) : 'Clé ' + (i + 1);
+            var off = e.active === false;
+            return '<div class="pool-row' + (off ? ' is-off' : '') + '">' +
+                '<span class="pool-mask">' + mask + '</span>' +
+                '<span class="pool-label">' + label + '</span>' +
+                (off ? '<span class="badge">inactif</span>' : '<span class="badge ok">active</span>') +
+                '<button type="button" class="btn btn-ghost btn-sm" data-pool-del="' + i + '">' +
+                '<span class="ms">delete</span> Retirer</button></div>';
+        }).join('');
+    }
+
+    function savePool(entries, action, detail) {
+        if (!State.client || !State.isAdmin) { toast('Réservé à l\'administrateur.', 'error'); return Promise.resolve(false); }
+        var value = JSON.stringify(entries);
+        var req = entries.length
+            ? State.client.from('app_settings')
+                .upsert({ key: POOL_SETTING_KEY, value: value, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+            : State.client.from('app_settings').delete().eq('key', POOL_SETTING_KEY);
+        return Promise.resolve(req).then(function (res) {
+            if (res && res.error) {
+                toast('Enregistrement impossible : ' + friendlyAuthError(res.error.message) +
+                    ' — exécute d\'abord supabase/upgrade-key-pool.sql.', 'error');
+                return false;
+            }
+            /* Journalise l'action SANS les valeurs des clés. */
+            logAdmin(action, POOL_SETTING_KEY, detail || { total: entries.length });
+            renderPoolKeys();
+            return true;
+        }).catch(function (e) {
+            toast('Enregistrement impossible : ' + ((e && e.message) || 'réseau'), 'error');
+            return false;
+        });
+    }
+
+    function initPoolKeys() {
+        var add = $('pool-key-add');
+        var clear = $('pool-key-clear');
+        var list = $('pool-keys-list');
+        if (!add || !clear) return;
+        add.addEventListener('click', function () {
+            var input = $('pool-key-input');
+            var labelEl = $('pool-key-label');
+            var v = (input.value || '').trim();
+            if (v.length < 8) { toast('Clé trop courte : 8 caractères minimum.', 'error'); input.focus(); return; }
+            var entries = State.pool || [];
+            var dup = entries.some(function (e) { return String(e.key) === v; });
+            if (dup) { toast('Cette clé est déjà dans le pool.', 'error'); input.focus(); return; }
+            var label = ((labelEl && labelEl.value) || '').trim() || ('Clé ' + (entries.length + 1));
+            entries = entries.concat([{ key: v, label: label, active: true }]);
+            add.disabled = true;
+            savePool(entries, 'cle_pool_ajoutee', { total: entries.length, longueur: v.length }).then(function (ok) {
+                add.disabled = false;
+                if (ok) {
+                    input.value = '';
+                    if (labelEl) labelEl.value = '';
+                    var msg = 'Clé ajoutée au pool (' + entries.length + ').';
+                    if (entries.length < POOL_MIN) msg += ' Il en manque encore ' + (POOL_MIN - entries.length) + '.';
+                    toast(msg, 'success');
+                }
+            });
+        });
+        clear.addEventListener('click', function () {
+            if (!(State.pool || []).length) { toast('Le pool est déjà vide.', 'error'); return; }
+            clear.disabled = true;
+            savePool([], 'cle_pool_ved', {}).then(function (ok) {
+                clear.disabled = false;
+                if (ok) toast('Pool vidé : la passerelle replie sur la clé partagée.', 'success');
+            });
+        });
+        if (list) {
+            list.addEventListener('click', function (e) {
+                var btn = e.target && e.target.closest ? e.target.closest('[data-pool-del]') : null;
+                if (!btn) return;
+                var idx = Number(btn.getAttribute('data-pool-del'));
+                var entries = (State.pool || []).slice();
+                if (!(idx >= 0 && idx < entries.length)) return;
+                var mask = '••••' + String(entries[idx].key).slice(-4);
+                entries.splice(idx, 1);
+                savePool(entries, 'cle_pool_retiree', { total: entries.length, retiree: mask }).then(function (ok) {
+                    if (ok) toast('Clé retirée du pool (' + entries.length + ').', 'success');
+                });
+            });
+        }
+    }
+
     /* ── Clé Mistral (chat IA) ───────────────────────────────────────────────
        Fournisseur DISTINCT d'Agnes : la passerelle n'appelle api.mistral.ai
        que lorsque le modèle demandé commence par « mistral- », et elle y
@@ -1227,6 +1347,7 @@
             ['Dernière synchro', State.syncedAt ? State.syncedAt.toLocaleTimeString('fr-FR') : '—']
         ]);
         renderKeyCard();
+        renderPoolKeys();
         renderToolKeys();
         renderMistralKey();
     }
