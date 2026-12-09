@@ -675,7 +675,7 @@ function fixtureRaw() {
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
-    check('badge du sprint 7', /Sprint 7/.test(w.document.querySelector('.mo-badge').textContent));
+    check('badge du sprint 8', /Sprint 8/.test(w.document.querySelector('.mo-badge').textContent));
     check('scripts d\'édition chargés avant main.js',
         src.indexOf('./core/history-manager.js') < src.indexOf('./main.js') &&
         src.indexOf('./storage/project-storage.js') < src.indexOf('./main.js') &&
@@ -1410,7 +1410,7 @@ function fixtureRaw() {
     /* ── Intégration : index.html + modules ── */
     const html6 = fs.readFileSync(MOTION_HTML, 'utf8');
     check('index : bouton « Exporter la vidéo » présent', /id="mo-export-video"/.test(html6));
-    check('index : badge Sprint 7', /Sprint 7/.test(html6));
+    check('index : badge Sprint 8', /Sprint 8/.test(html6));
     const order6 = ['render/capability.js', 'render/svg-to-canvas.js',
         'render/exporter.js', 'ui/export-dialog.js', 'main.js']
         .map(s => html6.indexOf(s));
@@ -1773,6 +1773,103 @@ function fixtureRaw() {
     }
 
     check('zéro erreur console après la section 16', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ══════════════════════════════════════════════════════════════════════
+       17. INTERFACE REPLIABLE (Sprint 8) : topbar + cartes
+       ═════════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 17. INTERFACE REPLIABLE (Sprint 8) ===');
+
+    const html17 = fs.readFileSync(MOTION_HTML, 'utf8');
+    check('repli : topbar extra + bascule présents dans la page',
+        /id="mo-topbar-extra"/.test(html17) && /id="mo-topbar-toggle"/.test(html17));
+    const extra17 = w.document.getElementById('mo-topbar-extra');
+    const tog17 = w.document.getElementById('mo-topbar-toggle');
+    const vid17 = w.document.getElementById('mo-export-video');
+    check('repli : « Exporter la vidéo » hors du groupe repliable',
+        !!vid17 && !!extra17 && !extra17.contains(vid17));
+    check('repli : actions secondaires regroupées (sauvegarde/projets/export/import)',
+        !!extra17 && ['mo-save', 'mo-projects', 'mo-export', 'mo-import']
+            .every(id => !!extra17.querySelector('#' + id)));
+    check('repli : groupe ouvert par défaut, bascule cohérente',
+        !!tog17 && !extra17.hasAttribute('hidden') &&
+        tog17.getAttribute('aria-expanded') === 'true');
+    tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : clic bascule → actions masquées + état enregistré',
+        extra17.hasAttribute('hidden') &&
+        tog17.getAttribute('aria-expanded') === 'false' &&
+        w.localStorage.getItem('lsv-motion-topbar') === '0');
+    tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : second clic → actions réaffichées',
+        !extra17.hasAttribute('hidden') &&
+        w.localStorage.getItem('lsv-motion-topbar') === '1');
+
+    /* ── Cartes : un repli par titre, secondaires repliés par défaut ── */
+    const cards17 = Array.from(w.document.querySelectorAll('.mo-card'))
+        .filter(c => c.id !== 'mo-plan-card');
+    const folds17 = w.document.querySelectorAll('.mo-card-fold');
+    check('repli : un bouton de repli par carte (sauf Plan de production)',
+        folds17.length === cards17.length && folds17.length >= 5,
+        folds17.length + '/' + cards17.length);
+    const byId17 = id => w.document.getElementById(id);
+    check('repli : ids des cartes ajoutés (idées/scènes/personnages/journal)',
+        !!byId17('mo-idea-card') && !!byId17('mo-scenes-card') &&
+        !!byId17('mo-chars-card') && !!byId17('mo-log-card'));
+    /* Propriétés peut déjà avoir été auto-ouverte par un clic couche plus
+       tôt (§ sélection) : comportement voulu — le défaut est vérifié sur la
+       source, l'ouverture live dans le test d'auto-ouverture plus bas. */
+    const mainSrc17 = fs.readFileSync(path.join(MOTION_DIR, 'main.js'), 'utf8');
+    check('repli : défauts secondaires déclarés (Propriétés/Journal/Personnages)',
+        /FOLD_DEFAULT = \['mo-props-card', 'mo-log-card', 'mo-chars-card'\]/.test(mainSrc17) &&
+        byId17('mo-log-card').classList.contains('mo-card-collapsed') &&
+        byId17('mo-chars-card').classList.contains('mo-card-collapsed'));
+    check('repli : cartes essentielles dépliées (idée/scènes/voix)',
+        !byId17('mo-idea-card').classList.contains('mo-card-collapsed') &&
+        !byId17('mo-scenes-card').classList.contains('mo-card-collapsed') &&
+        !byId17('mo-voice-card').classList.contains('mo-card-collapsed'));
+
+    /* ── Repli manuel + persistance ── */
+    const sceneFold17 = byId17('mo-scenes-card').querySelector('.mo-card-fold');
+    sceneFold17.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : clic sur Scènes → repliée + mémorisée',
+        byId17('mo-scenes-card').classList.contains('mo-card-collapsed') &&
+        sceneFold17.getAttribute('aria-expanded') === 'false' &&
+        /mo-scenes-card":true/.test(w.localStorage.getItem('lsv-motion-folds') || ''));
+    sceneFold17.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : re-clic → dépliée',
+        !byId17('mo-scenes-card').classList.contains('mo-card-collapsed') &&
+        sceneFold17.getAttribute('aria-expanded') === 'true');
+
+    /* ── Propriétés auto-ouvertes au clic sur une couche ── */
+    const props17 = byId17('mo-props-card');
+    const propsFold17 = props17.querySelector('.mo-card-fold');
+    if (props17.classList.contains('mo-card-collapsed')) {
+        check('repli : Propriétés repliée avant le clic couche', true);
+    } else {
+        /* Repli manuel (l'auto-ouverture live est testée juste après). */
+        propsFold17.dispatchEvent(new w.Event('click', { bubbles: true }));
+        check('repli : Propriétés repliée avant le clic couche',
+            props17.classList.contains('mo-card-collapsed') &&
+            propsFold17.getAttribute('aria-expanded') === 'false');
+    }
+    const layer17 = w.document.querySelector(
+        '#mo-stage [data-layer]:not([data-layer="background"])');
+    check('repli : couche cliquable présente sur le stage', !!layer17);
+    if (layer17) {
+        layer17.dispatchEvent(new w.Event('click', { bubbles: true }));
+        check('repli : clic couche → Propriétés auto-ouverte',
+            !props17.classList.contains('mo-card-collapsed') &&
+            propsFold17.getAttribute('aria-expanded') === 'true');
+    } else {
+        check('repli : clic couche → Propriétés auto-ouverte', false, 'aucune couche');
+    }
+
+    /* ── Habillage ── */
+    const css17 = fs.readFileSync(path.join(MOTION_DIR, 'motion.css'), 'utf8');
+    check('repli : styles repli carte + groupe topbar présents',
+        /\.mo-card-collapsed/.test(css17) && /\.mo-topbar-extra\[hidden\]/.test(css17) &&
+        /prefers-reduced-motion/.test(css17));
+    check('zéro erreur console après la section 17', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */

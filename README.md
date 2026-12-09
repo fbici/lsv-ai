@@ -177,7 +177,8 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0, §2.47 = v3.26.0, §2.48 = v3.27.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0, §2.47 = v3.26.0, §2.48 = v3.27.0,
+§2.49 = v3.28.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2775,6 +2776,38 @@ serveur.
 
 ---
 
+### 2.49 LSV Motion Studio - Sprint 8b : interface repliable - v3.28.0
+
+- **Topbar repliable** : « Exporter la vidéo » reste **toujours visible** ;
+  Enregistrer, Mes projets…, Exporter (JSON) et Importer regroupés dans
+  `#mo-topbar-extra`, repliés derrière la bascule `#mo-topbar-toggle`
+  (`aria-expanded`, icône `unfold_less`/`unfold_more`, état persisté en
+  `localStorage` « lsv-motion-topbar », défaut **ouvert**). Badge à
+  « Sprint 8 · studio ».
+- **Cartes repliables** : bouton de repli (`.mo-card-fold`) injecté dans
+  chaque `.mo-card-title` sauf Plan de production (affichage conditionnel
+  existant `mo-card-hidden`) ; repli = classe `.mo-card-collapsed` (seul le
+  titre reste visible, chevron pivotant, `prefers-reduced-motion` respecté),
+  état persisté **par carte** en `localStorage` « lsv-motion-folds ».
+  Défaut : **secondaires repliés** (Propriétés, Journal, Personnages),
+  essentiels dépliés (Ton idée, Scènes, Voix & sous-titres).
+  Nouveaux ids : `mo-idea-card`, `mo-scenes-card`, `mo-chars-card`,
+  `mo-log-card` ; compteurs/boutons Scènes regroupés dans
+  `.mo-card-title-right` (alignement préservé).
+- **Propriétés auto-ouvertes** au clic sur une couche du stage
+  (`selectLayerFromEvent`) : dépliage transitoire qui n'écrase pas le choix
+  enregistré.
+- **Tests** : `tests/motion.test.js` **§17** (+17) — structure topbar
+  (export vidéo hors groupe, actions regroupées), bascule + persistance,
+  un repli par carte, défauts secondaires, repli manuel Scènes mémorisé,
+  auto-ouverture Propriétés au clic couche, habillage, zéro erreur
+  console. Adaptations : badges « Sprint 7 » → « Sprint 8 » (§5 et §13).
+
+**Vérifié** : `npm test` **1886/1886** (7 suites : 78 + 471 + 321 + 199 +
+218 + 154 + **445**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3162,7 +3195,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1869 assertions, 7 suites
+npm test                      # 1886 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3238,7 +3271,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1869 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1886 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

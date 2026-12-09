@@ -306,6 +306,12 @@
             state.selectedLayerId = null;
         } else {
             state.selectedLayerId = target.getAttribute('data-layer');
+            /* Propriétés auto-ouvertes au clic sur une couche (Sprint 8) :
+               dépliage transitoire, sans écraser le choix enregistré. */
+            const props = document.getElementById('mo-props-card');
+            if (props && props.classList.contains('mo-card-collapsed')) {
+                applyFold(props, false);
+            }
         }
         M.PropertiesPanel.render(ctx());
     }
@@ -1129,6 +1135,98 @@
         }
     }
 
+    /* ── Interface repliable (Sprint 8) ────────────────────────────────────
+       Cartes : bouton de repli dans chaque titre (sauf Plan de production,
+       affiché conditionnellement via mo-card-hidden), état persisté par
+       carte ; secondaires repliés par défaut (Propriétés, Journal,
+       Personnages), Propriétés auto-ouverte au clic sur une couche.
+       Topbar : Enregistrer / projets / Exporter / Importer regroupés
+       derrière une bascule persistée, « Exporter la vidéo » toujours
+       visible. */
+    const FOLD_STORE = 'lsv-motion-folds';
+    const TOPBAR_STORE = 'lsv-motion-topbar';
+    const FOLD_DEFAULT = ['mo-props-card', 'mo-log-card', 'mo-chars-card'];
+
+    function storeGet(key) {
+        try { return window.localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function storeSet(key, value) {
+        try { window.localStorage.setItem(key, value); } catch (e) { /* quota */ }
+    }
+    function loadFolds() {
+        try {
+            const raw = JSON.parse(storeGet(FOLD_STORE) || '{}');
+            return (raw && typeof raw === 'object') ? raw : {};
+        } catch (e) { return {}; }
+    }
+
+    function applyFold(card, folded) {
+        if (!card) return;
+        card.classList.toggle('mo-card-collapsed', !!folded);
+        const btn = card.querySelector('.mo-card-fold');
+        if (btn) {
+            btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
+            btn.title = folded ? 'Déplier la carte' : 'Replier la carte';
+        }
+    }
+    function persistFold(card, folded) {
+        if (!card || !card.id) return;
+        const folds = loadFolds();
+        folds[card.id] = !!folded;
+        storeSet(FOLD_STORE, JSON.stringify(folds));
+    }
+
+    function wireCards() {
+        const folds = loadFolds();
+        document.querySelectorAll('.mo-card').forEach(card => {
+            if (card.id === 'mo-plan-card') return;
+            const title = card.querySelector('.mo-card-title');
+            if (!title || title.querySelector('.mo-card-fold')) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'mo-tbtn mo-card-fold';
+            btn.setAttribute('aria-expanded', 'true');
+            btn.innerHTML = '<span class="ms">unfold_more</span>';
+            btn.addEventListener('click', e => {
+                e.stopPropagation();
+                const next = !card.classList.contains('mo-card-collapsed');
+                applyFold(card, next);
+                persistFold(card, next);
+            });
+            const right = title.querySelector('.mo-card-title-right');
+            (right || title).appendChild(btn);
+            /* État initial : choix enregistré > défaut (secondaires repliés). */
+            const folded = (card.id && folds[card.id] != null)
+                ? !!folds[card.id]
+                : FOLD_DEFAULT.indexOf(card.id) >= 0;
+            applyFold(card, folded);
+        });
+    }
+
+    function applyTopbar(open) {
+        const extra = document.getElementById('mo-topbar-extra');
+        const toggle = document.getElementById('mo-topbar-toggle');
+        if (!extra || !toggle) return;
+        if (open) extra.removeAttribute('hidden');
+        else extra.setAttribute('hidden', '');
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.title = open ? 'Masquer les actions' : 'Afficher les actions';
+        const icon = toggle.querySelector('.ms');
+        if (icon) icon.textContent = open ? 'unfold_less' : 'unfold_more';
+    }
+
+    function wireTopbarExtra() {
+        const toggle = document.getElementById('mo-topbar-toggle');
+        if (!toggle) return;
+        applyTopbar(storeGet(TOPBAR_STORE) !== '0'); /* défaut : ouvert */
+        toggle.addEventListener('click', () => {
+            const extra = document.getElementById('mo-topbar-extra');
+            const open = !!extra && extra.hasAttribute('hidden');
+            applyTopbar(open);
+            storeSet(TOPBAR_STORE, open ? '1' : '0');
+        });
+    }
+
     function init() {
         const demo = document.getElementById('mo-demo');
         const gen = document.getElementById('mo-generate');
@@ -1138,6 +1236,8 @@
         wireHistoryButtons();
         wireSceneTools();
         wireTopbar();
+        wireCards();
+        wireTopbarExtra();
         wireVoice();
         wireCreation();
         wireTheater();

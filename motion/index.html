@@ -35,27 +35,36 @@
             </div>
         </div>
         <div class="mo-topbar-right">
-            <span class="mo-badge">Sprint 7 · rendu</span>
-            <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
-                title="Enregistrer le plan dans le navigateur">
-                <span class="ms">save</span> Enregistrer
-            </button>
-            <select id="mo-projects" class="mo-projects" aria-label="Projets enregistrés">
-                <option value="">Mes projets…</option>
-            </select>
+            <span class="mo-badge">Sprint 8 · studio</span>
             <button type="button" class="mo-btn mo-btn-primary mo-btn-sm" id="mo-export-video"
                 title="Exporter la vidéo (MP4 ou WebM, encodage temps réel)">
                 <span class="ms">movie</span> Exporter la vidéo
             </button>
-            <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-export"
-                title="Exporter le plan en JSON">
-                <span class="ms">download</span> Exporter
+            <!-- Actions secondaires repliables (Sprint 8) : « Exporter la vidéo »
+                 reste toujours visible, le reste passe derrière la bascule. -->
+            <div class="mo-topbar-extra" id="mo-topbar-extra">
+                <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
+                    title="Enregistrer le plan dans le navigateur">
+                    <span class="ms">save</span> Enregistrer
+                </button>
+                <select id="mo-projects" class="mo-projects" aria-label="Projets enregistrés">
+                    <option value="">Mes projets…</option>
+                </select>
+                <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-export"
+                    title="Exporter le plan en JSON">
+                    <span class="ms">download</span> Exporter
+                </button>
+                <label class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-import-label"
+                    title="Importer un plan JSON">
+                    <span class="ms">upload</span> Importer
+                    <input type="file" id="mo-import" accept="application/json,.json" hidden>
+                </label>
+            </div>
+            <button type="button" class="mo-tbtn" id="mo-topbar-toggle"
+                title="Masquer les actions" aria-expanded="true"
+                aria-controls="mo-topbar-extra">
+                <span class="ms">unfold_less</span>
             </button>
-            <label class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-import-label"
-                title="Importer un plan JSON">
-                <span class="ms">upload</span> Importer
-                <input type="file" id="mo-import" accept="application/json,.json" hidden>
-            </label>
         </div>
     </header>
 
@@ -68,7 +77,7 @@
                 <span class="mo-step" data-step="voix"><b>3</b>Voix</span>
                 <span class="mo-step" data-step="export"><b>4</b>Export</span>
             </div>
-            <div class="mo-card">
+            <div class="mo-card" id="mo-idea-card">
                 <div class="mo-card-title"><span class="ms">lightbulb</span> Ton idée</div>
                 <textarea id="mo-idea" rows="4"
                     placeholder="Ex : Crée une vidéo animée racontant l'histoire d'un jeune entrepreneur béninois qui décide de lancer sa première entreprise malgré les difficultés."></textarea>
@@ -160,9 +169,11 @@
                 <div class="mo-plan-meta" id="mo-plan-meta"></div>
             </div>
 
-            <div class="mo-card">
+            <div class="mo-card" id="mo-chars-card">
                 <div class="mo-card-title"><span class="ms">group</span> Personnages
-                    <span class="mo-count" id="mo-chars-count">0</span>
+                    <span class="mo-card-title-right">
+                        <span class="mo-count" id="mo-chars-count">0</span>
+                    </span>
                 </div>
                 <div id="mo-chars-list">
                     <div class="mo-empty">Aucun personnage.</div>
@@ -227,26 +238,28 @@
 
         <!-- ── Scènes ───────────────────────────────────────────────── -->
         <section class="mo-panel mo-panel-right">
-            <div class="mo-card">
+            <div class="mo-card" id="mo-scenes-card">
                 <div class="mo-card-title"><span class="ms">view_timeline</span> Scènes
-                    <span class="mo-count" id="mo-scene-count">0</span>
-                    <span class="mo-scene-tools">
-                        <button type="button" class="mo-tbtn" id="mo-scene-add"
-                            title="Ajouter une scène après la scène active">
-                            <span class="ms">add</span>
-                        </button>
-                        <button type="button" class="mo-tbtn" id="mo-scene-up"
-                            title="Monter la scène active">
-                            <span class="ms">arrow_upward</span>
-                        </button>
-                        <button type="button" class="mo-tbtn" id="mo-scene-down"
-                            title="Descendre la scène active">
-                            <span class="ms">arrow_downward</span>
-                        </button>
-                        <button type="button" class="mo-tbtn" id="mo-scene-del"
-                            title="Supprimer la scène active">
-                            <span class="ms">delete</span>
-                        </button>
+                    <span class="mo-card-title-right">
+                        <span class="mo-count" id="mo-scene-count">0</span>
+                        <span class="mo-scene-tools">
+                            <button type="button" class="mo-tbtn" id="mo-scene-add"
+                                title="Ajouter une scène après la scène active">
+                                <span class="ms">add</span>
+                            </button>
+                            <button type="button" class="mo-tbtn" id="mo-scene-up"
+                                title="Monter la scène active">
+                                <span class="ms">arrow_upward</span>
+                            </button>
+                            <button type="button" class="mo-tbtn" id="mo-scene-down"
+                                title="Descendre la scène active">
+                                <span class="ms">arrow_downward</span>
+                            </button>
+                            <button type="button" class="mo-tbtn" id="mo-scene-del"
+                                title="Supprimer la scène active">
+                                <span class="ms">delete</span>
+                            </button>
+                        </span>
                     </span>
                 </div>
                 <div class="mo-scene-list" id="mo-scene-list">
@@ -290,7 +303,7 @@
                     <div class="mo-empty">Charge un plan pour éditer.</div>
                 </div>
             </div>
-            <div class="mo-card">
+            <div class="mo-card" id="mo-log-card">
                 <div class="mo-card-title"><span class="ms">error_outline</span> Journal</div>
                 <div class="mo-log" id="mo-log"><div class="mo-empty">Rien à signaler.</div></div>
             </div>
