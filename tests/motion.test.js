@@ -1617,6 +1617,164 @@ function fixtureRaw() {
     check('zéro erreur console après la section 15', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ══════════════════════════════════════════════════════════════════════
+       16. VOIX OFF EN APERÇU + SOUS-TITRES (Sprint 8)
+       ═════════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 16. VOIX OFF EN APERÇU + SOUS-TITRES (Sprint 8) ===');
+
+    const html16 = fs.readFileSync(MOTION_HTML, 'utf8');
+    const css16 = fs.readFileSync(path.join(MOTION_DIR, 'motion.css'), 'utf8');
+    const subTag16 = (html16.match(/<div class="mo-sub-overlay"[^>]*>/) || [''])[0];
+    check('aperçu : overlay sous-titres présent et masqué au démarrage',
+        /id="mo-sub-overlay"/.test(subTag16) && /\shidden/.test(subTag16), subTag16);
+    check('aperçu : script preview-player après subtitles.js, avant main.js',
+        src.indexOf('./audio/preview-player.js') > src.indexOf('./audio/subtitles.js') &&
+        src.indexOf('./audio/preview-player.js') < src.indexOf('./main.js'));
+    check('aperçu : habillage overlay, mot à mot et mouvement réduit',
+        /\.mo-sub-overlay\s*\{/.test(css16) && /\.mo-sub-word\.is-on/.test(css16) &&
+        /prefers-reduced-motion/.test(css16));
+    check('aperçu : module M.PreviewAudio exposé (bind/sync/entries)',
+        !!(M.PreviewAudio && typeof M.PreviewAudio.bind === 'function' &&
+            typeof M.PreviewAudio.sync === 'function' &&
+            typeof M.PreviewAudio.entries === 'function'));
+
+    const ov16 = w.document.getElementById('mo-sub-overlay');
+    check('aperçu : overlay monté dans le stage',
+        !!ov16 && ov16.parentNode === w.document.getElementById('mo-stage'));
+
+    /* Scène voilée : la génération de la section 15 a nourri la scène 0. */
+    const PA16 = M.PreviewAudio;
+    const tl16 = App5.state.tl;
+    const plan16 = App5.state.plan;
+    const segs16 = tl16.segments;
+    const idx16 = plan16.scenes.findIndex(s =>
+        Array.isArray(s.subtitleCues) && s.subtitleCues.length > 0 &&
+        plan16.audio.tracks.some(t => t.sceneId === s.id && t.status === 'ready'));
+    const scene16 = idx16 >= 0 ? plan16.scenes[idx16] : null;
+    const tracks16 = scene16 ? plan16.audio.tracks.filter(t =>
+        t.sceneId === scene16.id && t.status === 'ready' && t.blobKey) : [];
+    const cue16 = scene16 && scene16.subtitleCues.length ?
+        scene16.subtitleCues[0] : null;
+    check('aperçu : scène voilée repérée (cues + piste prête en cache)',
+        !!scene16 && !!cue16 && tracks16.length >= 1 &&
+        tracks16.every(t => !!M.AudioCache.get(t.blobKey)),
+        'scène=' + (idx16 + 1) + ' pistes=' + tracks16.length +
+        ' cues=' + (scene16 ? scene16.subtitleCues.length : 0));
+
+    if (scene16 && cue16 && tracks16.length) {
+        /* ── Sous-titres : cue active + surlignage mot à mot ── */
+        tl16.seek(segs16[idx16].start + cue16.start + 0.02);
+        const words16 = cue16.text.trim().split(/\s+/);
+        check('aperçu : cue active affichée sur le stage (sans lecture)',
+            ov16.hidden === false &&
+            ov16.querySelectorAll('.mo-sub-word').length === words16.length,
+            ov16.textContent);
+        check('aperçu : exactement un mot surligné',
+            ov16.querySelectorAll('.mo-sub-word.is-on').length === 1);
+        tl16.seek(segs16[idx16].start + cue16.start + 0.001);
+        const idxA16 = Array.from(ov16.querySelectorAll('.mo-sub-word'))
+            .findIndex(s => s.classList.contains('is-on'));
+        tl16.seek(segs16[idx16].start + cue16.end - 0.001);
+        const idxB16 = Array.from(ov16.querySelectorAll('.mo-sub-word'))
+            .findIndex(s => s.classList.contains('is-on'));
+        check('aperçu : surlignage progressif (début → fin de la cue)',
+            idxA16 === 0 && idxB16 === words16.length - 1,
+            'A=' + idxA16 + ' B=' + idxB16 + '/' + words16.length);
+        tl16.seek(segs16[idx16].end + 0.01);
+        check('aperçu : hors cue → overlay masqué', ov16.hidden === true);
+        plan16.subtitles.enabled = false;
+        tl16.seek(segs16[idx16].start + cue16.start + 0.02);
+        check('aperçu : sous-titres désactivés → overlay masqué',
+            ov16.hidden === true);
+        plan16.subtitles.enabled = true;
+        tl16.seek(segs16[idx16].start + cue16.start + 0.03);
+        check('aperçu : sous-titres réactivés → overlay revenu',
+            ov16.hidden === false);
+
+        /* ── Voix off : double d'élément <audio> (jsdom n'a ni play ni
+            createObjectURL — même garde que voice-service) ── */
+        const origAudio16 = w.Audio;
+        const origCreate16 = w.URL.createObjectURL;
+        const origRevoke16 = w.URL.revokeObjectURL;
+        function FakeAudio16(url) {
+            this.url = url;
+            this.src = url || '';
+            this.preload = '';
+            this.paused = true;
+            this.currentTime = 0;
+            this.volume = 1;
+        }
+        FakeAudio16.prototype.play = function () {
+            this.paused = false;
+            return Promise.resolve();
+        };
+        FakeAudio16.prototype.pause = function () { this.paused = true; };
+        w.Audio = FakeAudio16;
+        w.URL.createObjectURL = function () { return 'blob:preview-16'; };
+        w.URL.revokeObjectURL = function () {};
+
+        tl16.seek(segs16[idx16].start);
+        tl16.play();
+        const act16 = PA16.entries().filter(e => !e.paused)[0];
+        check('aperçu : lecture → piste de la scène poolée et en lecture',
+            !!act16 && tracks16.some(t => t.id === act16.id),
+            JSON.stringify(PA16.entries()));
+        const trackAct16 = act16 ? tracks16.filter(t => t.id === act16.id)[0] : null;
+        const expVol16 = trackAct16 ? M.AudioMixer.levelFor(trackAct16, 0,
+            { masterVolume: plan16.audio.masterVolume }) : -1;
+        check('aperçu : volume = levelFor (master inclus), borné 0..1',
+            !!trackAct16 && act16.volume >= 0 && act16.volume <= 1 &&
+            Math.abs(act16.volume - Math.max(0, Math.min(1, expVol16))) < 0.0001,
+            'vol=' + act16.volume + ' exp=' + expVol16);
+
+        /* Scène suivante sans voix : tout s'arrête ; retour : reprise. */
+        const other16 = idx16 === 0 ? 1 : 0;
+        tl16.seek(segs16[other16].start + 0.05);
+        check('aperçu : scène sans voix → plus aucun élément en lecture',
+            PA16.entries().length > 0 &&
+            PA16.entries().every(e => e.paused),
+            JSON.stringify(PA16.entries()));
+        tl16.seek(segs16[idx16].start + 0.001);
+        check('aperçu : retour scène voilée → reprise en lecture',
+            PA16.entries().some(e => !e.paused));
+
+        /* ── Export en cours : l'aperçu reste muet ── */
+        const origBusy16 = M.Exporter.isRunning;
+        M.Exporter.isRunning = function () { return true; };
+        tl16.seek(segs16[idx16].start + cue16.start + 0.02);
+        check('aperçu : export en cours → voix coupée + sous-titres masqués',
+            PA16.entries().every(e => e.paused) && ov16.hidden === true);
+        M.Exporter.isRunning = origBusy16;
+        tl16.seek(segs16[idx16].start + cue16.start + 0.04);
+        check('aperçu : export terminé → voix et sous-titres revenus',
+            PA16.entries().some(e => !e.paused) && ov16.hidden === false);
+
+        /* ── Édition : buildSlots réinsère l'overlay, rebind auto ── */
+        const okMut16 = App5.mutate('test réinsertion sous-titres', function () {});
+        const tl16b = App5.state.tl;
+        tl16b.seek(segs16[idx16].start + cue16.start + 0.05);
+        check('aperçu : après édition → timeline liée + overlay réinséré',
+            okMut16 && tl16b !== tl16 && ov16.hidden === false &&
+            ov16 === w.document.getElementById('mo-stage').lastElementChild,
+            'ok=' + okMut16 + ' nouveauTl=' + (tl16b !== tl16));
+        tl16b.stop();
+        check('aperçu : stop → temps 0 et aucun élément en lecture',
+            tl16b.time === 0 && PA16.entries().every(e => e.paused));
+
+        PA16.destroy();
+        w.Audio = origAudio16;
+        if (origCreate16) w.URL.createObjectURL = origCreate16;
+        else delete w.URL.createObjectURL;
+        if (origRevoke16) w.URL.revokeObjectURL = origRevoke16;
+        else delete w.URL.revokeObjectURL;
+    } else {
+        check('aperçu : scène voilée repérée (comportement)', false,
+            'idx=' + idx16);
+    }
+
+    check('zéro erreur console après la section 16', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +

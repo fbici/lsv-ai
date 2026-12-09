@@ -501,6 +501,9 @@
     function buildSlots(plan) {
         const stage = document.getElementById('mo-stage');
         const empty = document.getElementById('mo-stage-empty');
+        /* Sous-titres : nœud permanent, ré-inséré après le raclage du stage
+           (Sprint 8 — buildSlots vide innerHTML à chaque édition). */
+        const sub = document.getElementById('mo-sub-overlay');
         if (empty) empty.classList.add('hidden');
         stage.innerHTML = '';
         const slots = [];
@@ -519,6 +522,7 @@
             stage.appendChild(slot);
             slots.push(slot);
         });
+        if (sub) stage.appendChild(sub);
         return slots;
     }
 
@@ -654,6 +658,15 @@
     }
 
     function wireTimeline(tl) {
+        /* Voix off de l'aperçu + sous-titres synchronisés (Sprint 8) :
+           rebind à chaque nouvelle horloge (plan ou reconstruction). */
+        if (M.PreviewAudio) {
+            M.PreviewAudio.bind({
+                tl: tl,
+                getPlan: () => state.plan,
+                isBusy: () => !!(M.Exporter && M.Exporter.isRunning())
+            });
+        }
         tl.on('tick', () => {
             syncTransport();
             const idx = tl.sceneAt(tl.time);

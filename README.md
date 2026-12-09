@@ -177,7 +177,7 @@ lsv-ai/
 ## 2. Changements de version
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
-§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0, §2.47 = v3.26.0.
+§2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0, §2.47 = v3.26.0, §2.48 = v3.27.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2741,6 +2741,40 @@ serveur.
 
 ---
 
+### 2.48 LSV Motion Studio - Sprint 8a : voix off en aperçu + sous-titres - v3.27.0
+
+- **Voix off pendant l'aperçu** : nouveau `motion/audio/preview-player.js`
+  (`M.PreviewAudio`), mécanisme repris du rendu (`exporter.js`) —
+  pool d'éléments `<audio>` **un par piste `ready`** (réutilisés entre
+  lectures, recréés seulement si le `blobKey` change), fenêtre de piste en
+  **temps de scène** (starts relatifs à la scène), niveau
+  `AudioMixer.levelFor(track, local, {masterVolume})` (volume × fondus ×
+  master) posé **directement sur l'élément** — pas de graphe Web Audio en
+  aperçu, l'exporteur détacherait les gains à la fin de l'export ;
+  rejeu/seek/pause automatiques à chaque tick, scène changeante,
+  pause/arrêt/fin de lecture → coupure immédiate.
+- **Contrats honnêtes** : silencieux pendant un export
+  (`Exporter.isRunning()`), no-op sous jsdom (garde `URL.createObjectURL` +
+  `play().catch()` — aucune erreur console), zéro requête réseau.
+- **Sous-titres synchronisés façon Studio Film** : `#mo-sub-overlay` enfant
+  de `#mo-stage` (bandeau bas, `z-index` 4 sous le rebours théâtre),
+  cue active via `SVGToCanvas.cueAt`, **surlignage mot à mot**
+  (`.mo-sub-word` / `.is-on`, réécriture du DOM uniquement au changement de
+  mot), masqué hors cue et si `plan.subtitles.enabled === false`.
+- **Survie aux rebuilds** : `buildSlots()` réinsère l'overlay (nœud
+  permanent capturé avant le `innerHTML = ''`) ; `wireTimeline()` rebind
+  `M.PreviewAudio` à chaque nouvelle horloge (nouveau plan ou édition).
+- **Tests** : `tests/motion.test.js` **§16** (+21) — intégration page
+  (overlay + script dans l'ordre), cue affichée, mot surligné qui progresse
+  (début → fin), désactivation/réactivation, pool + volume `levelFor`,
+  scène sans voix en pause puis reprise, export muet, réinsertion après
+  édition (`mutate`), stop à 0, zéro erreur console.
+
+**Vérifié** : `npm test` **1869/1869** (7 suites : 78 + 471 + 321 + 199 +
+218 + 154 + **428**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3128,7 +3162,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1848 assertions, 7 suites
+npm test                      # 1869 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3204,7 +3238,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1848 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1869 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
