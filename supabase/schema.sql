@@ -10,8 +10,12 @@
 --   • SELECT          : réservé aux comptes authentifiés (Supabase Auth)
 --                       dont l'e-mail figure dans la liste blanche
 --                       public.admin_emails (table invisible côté client).
+--   • Lignes propres  : tout compte authentifié ne lit QUE ses propres
+--                       lignes (profiles.id, analytics_events.user_id,
+--                       usage_counters.user_id) — jamais celles des autres.
 --   • Aucun UPDATE / DELETE anon : le public ne peut ni modifier ni purger.
---   • Le "service_role" key n'est jamais utilisé par le front.
+--   • Le "service_role" key n'est jamais utilisé par le front (edge
+--     functions uniquement) — vérifié par tests/public.test.js.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 create extension if not exists pgcrypto;
@@ -99,6 +103,15 @@ create policy "authenticated_select_events"
     for select
     to authenticated
     using (public.is_admin());
+
+-- Chacun lit SES propres événements (règle « lignes propres ») ; les autres
+-- lignes restent réservées à la liste blanche ci-dessus.
+drop policy if exists "authenticated_select_own_events" on public.analytics_events;
+create policy "authenticated_select_own_events"
+    on public.analytics_events
+    for select
+    to authenticated
+    using (user_id = auth.uid());
 
 -- Pas de policy UPDATE/DELETE pour anon : lecture/écriture interdites hors insert.
 
@@ -371,6 +384,16 @@ create policy "admin_select_usage"
     for select
     to authenticated
     using (public.is_admin());
+
+-- Chacun lit SES propres compteurs de quota (règle « lignes propres ») ;
+-- les compteurs des autres comptes et le compteur global (uuid zéro)
+-- restent réservés à la liste blanche.
+drop policy if exists "usage_select_own" on public.usage_counters;
+create policy "usage_select_own"
+    on public.usage_counters
+    for select
+    to authenticated
+    using (user_id = auth.uid());
 
 create or replace function public.consume_quota(
     p_user uuid, p_email text, p_kind text, p_units integer, p_global integer default 0

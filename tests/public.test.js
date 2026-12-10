@@ -186,6 +186,24 @@ async function load(html, url) {
     check('aucun token sk- dans les fichiers publics', !leak, leak || '');
     check('HTML non BOM', fs.readFileSync(INDEX).length > 3 && fs.readFileSync(INDEX)[0] !== 0xEF);
 
+    /* La clé service_role (et toute clé secrète Supabase) ne doit jamais
+       figurer dans un fichier navigable : elle porterait tous les droits.
+       La clé anon du navigateur est publique par conception et n'ouvre
+       que ce que les policies RLS autorisent. */
+    let svcLeak = null;
+    (function walkFront(dir) {
+        for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (['node_modules', '.git', 'tests', 'supabase', 'vendor'].includes(e.name)) continue;
+            const p = path.join(dir, e.name);
+            if (e.isDirectory()) walkFront(p);
+            else if (/\.(js|mjs|html|css)$/.test(e.name)) {
+                const c = fs.readFileSync(p, 'utf8');
+                if (/service_role|sb_secret_/.test(c)) svcLeak = svcLeak || p.replace(PROJECT, '');
+            }
+        }
+    })(PROJECT);
+    check('aucune clé service_role dans le front', !svcLeak, svcLeak || '');
+
     console.log('\n=== 6. SÉPARATION PUBLIC / ADMIN ===');
     check('index.html sans lien vers /admin', !/(href|src)="[^"]*admin/.test(source));
     const adminJs = fs.readFileSync(path.join(PROJECT, 'admin/admin.js'), 'utf8');
@@ -205,6 +223,27 @@ async function load(html, url) {
     check('écriture de la clé réservée à la liste blanche',
         /create policy "admin_insert_settings"[\s\S]{0,200}with check \(public\.is_admin\(\)\)/.test(schema) &&
         /create policy "admin_select_settings"[\s\S]{0,200}using \(public\.is_admin\(\)\)/.test(schema));
+
+    /* Règle « chacun ne voit que ses propres lignes » (durcissement
+       v3.28.1) : chaque compte lit SES lignes, la liste blanche lit le
+       reste, la clé service_role reste côté serveur. */
+    const upgradeRls = fs.readFileSync(path.join(PROJECT, 'supabase/upgrade-rls.sql'), 'utf8');
+    check('migration upgrade-rls : présente et idempotente',
+        /enable row level security/.test(upgradeRls) &&
+        (/drop policy if exists/.test(upgradeRls)) &&
+        (/revoke all/.test(upgradeRls)));
+    check('analytics : chacun lit ses propres événements',
+        /create policy "authenticated_select_own_events"[\s\S]{0,160}user_id = auth\.uid\(\)/.test(schema) &&
+        /create policy "authenticated_select_own_events"[\s\S]{0,160}user_id = auth\.uid\(\)/.test(upgradeRls));
+    check('quotas : chacun lit ses propres compteurs',
+        /create policy "usage_select_own"[\s\S]{0,160}user_id = auth\.uid\(\)/.test(schema) &&
+        /create policy "usage_select_own"[\s\S]{0,160}user_id = auth\.uid\(\)/.test(upgradeRls));
+    const rlsAll = schema + ['upgrade-contact.sql', 'upgrade-rls.sql']
+        .map(f => fs.readFileSync(path.join(PROJECT, 'supabase', f), 'utf8')).join('\n');
+    check('RLS activée sur les 8 tables du projet (aucune oubli)',
+        ['analytics_events', 'admin_emails', 'app_settings', 'admin_logs',
+            'profiles', 'usage_counters', 'deleted_emails', 'contact_messages']
+            .every(t => rlsAll.includes('alter table public.' + t + ' enable row level security')));
 
     console.log('\n=== 6ter. QUOTAS : LECTURE SÛRE DE app_settings ===');
     const quotaSql = ['supabase/schema.sql', 'supabase/upgrade-quotas.sql']
