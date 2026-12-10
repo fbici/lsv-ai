@@ -675,7 +675,8 @@ function fixtureRaw() {
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
-    check('badge du sprint 8', /Sprint 8/.test(w.document.querySelector('.mo-badge').textContent));
+    check('badge de sprint retiré (aucune info dev en tête)',
+        !w.document.querySelector('.mo-badge'));
     check('scripts d\'édition chargés avant main.js',
         src.indexOf('./core/history-manager.js') < src.indexOf('./main.js') &&
         src.indexOf('./storage/project-storage.js') < src.indexOf('./main.js') &&
@@ -1410,7 +1411,7 @@ function fixtureRaw() {
     /* ── Intégration : index.html + modules ── */
     const html6 = fs.readFileSync(MOTION_HTML, 'utf8');
     check('index : bouton « Exporter la vidéo » présent', /id="mo-export-video"/.test(html6));
-    check('index : badge Sprint 8', /Sprint 8/.test(html6));
+    check('index : aucun badge de sprint', !/class="mo-badge"/.test(html6));
     const order6 = ['render/capability.js', 'render/svg-to-canvas.js',
         'render/exporter.js', 'ui/export-dialog.js', 'main.js']
         .map(s => html6.indexOf(s));
@@ -1869,6 +1870,16 @@ function fixtureRaw() {
     check('repli : styles repli carte + groupe topbar présents',
         /\.mo-card-collapsed/.test(css17) && /\.mo-topbar-extra\[hidden\]/.test(css17) &&
         /prefers-reduced-motion/.test(css17));
+    /* Design system « Obsidienne & Or » (refonte UI) : palette stricte. */
+    check('palette : accents verts/teal bannis du CSS',
+        !/#14b8a6|#0d9488|#5eead4|#34d399|#6ee7b7|#2dd4bf|#99f6e4|#2563eb/.test(css17));
+    check('palette : Obsidienne et Or en place',
+        [/#08080D/, /#141414/, /#292938/, /#D4AF37/, /#F4E4BC/, /#B8860B/]
+            .every(re => re.test(css17)));
+    check('topbar : stepper de progression dans l en-tête',
+        !!w.document.querySelector('.mo-topbar .mo-stepper'));
+    check('typo : titres serif Playfair Display',
+        /Playfair Display/.test(css17));
     check('zéro erreur console après la section 17', page.errors.length === 0,
         page.errors.join(' | '));
 

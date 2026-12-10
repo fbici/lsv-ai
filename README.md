@@ -179,7 +179,7 @@ lsv-ai/
 
 Chaque §x.y documente une vague de travail. §2.13 = v3.13.0, §2.14 = v3.14.0,
 §2.15 = v3.15.0, §2.16 = v3.16.0 à v3.16.5, §2.17 = v3.16.6, §2.18 = v3.16.7, §2.19 = v3.16.8, §2.20 = v3.16.9, §2.21 = v3.16.10, §2.22 = v3.16.11, §2.23 = v3.16.12, §2.24 = v3.16.13, §2.25 = v3.16.14, §2.26 = v3.16.15, §2.27 = v3.16.16, §2.28 = v3.17.0, §2.29 = v3.17.1, §2.30 = v3.17.2, §2.31 = v3.17.3, §2.32 = v3.17.4, §2.33 = v3.17.5, §2.34 = v3.17.6, §2.35 = v3.17.7, §2.36 = v3.17.8, §2.37 = v3.17.9, §2.38 = v3.17.10, §2.39 = v3.18.0 (LSV Motion Studio, sprints), §2.40 = v3.19.0, §2.41 = v3.20.0, §2.42 = v3.21.0, §2.43 = v3.22.0, §2.44 = v3.23.0 (correctifs v3.23.1), §2.45 = v3.24.0, §2.46 = v3.25.0, §2.47 = v3.26.0, §2.48 = v3.27.0,
-§2.49 = v3.28.0, §2.50 = v3.28.1.
+§2.49 = v3.28.0, §2.50 = v3.28.1, §2.51 = v3.29.0.
 
 ### 2.1 Supprimé de l'interface publique
 
@@ -2840,6 +2840,50 @@ Audit de sécurité exigé avant le push des sprints 8 :
 
 ---
 
+### 2.51 Motion Studio - refonte UI « Obsidienne & Or » - v3.29.0
+
+Refonte visuelle complète du studio selon le design system « Obsidienne & Or »
+(Art Déco, cinématographique, mécanique) : l'interface ne doit plus ressembler
+à un panneau d'administration.
+
+- **Badge de sprint supprimé** : plus aucune information de développement
+  interne affichée (test d'absence `.mo-badge` en place).
+- **Palette stricte** : Noir Obsidienne `#08080D`, Charbon `#141414` /
+  `#0A0A0A`, bordures `#292938`, Or Métallique `#D4AF37` (dégradé
+  `#F4E4BC → #D4AF37 → #B8860B`), blanc, gris. **Tous les accents
+  verts/teal supprimés du CSS** ; seules les couleurs illustratives des
+  scènes SVG (le « vidéo » produit) sont conservées — c'est du contenu,
+  pas de l'habillage. Le rouge reste uniquement en sémantique d'erreur.
+- **Topbar** : fond obsidienne translucide + flou 20px, logo
+  « LSV Motion Studio » en serif doré Playfair Display, **ligne de
+  progression Art Déco Idée → Plan → Voix → Export** déplacée dans
+  l'en-tête (point doré pulsant sur l'étape active, gris foncé sinon),
+  « Exporter la vidéo » en dégradé Or texte noir avec **effet brillance**
+  au survol (shine), « Enregistrer » en bouton fantôme doré.
+- **Panneaux latéraux** : fond Charbon translucide + flou, bordure
+  `#292938`, coins 16px, lueur dorée subtile ; titres de cartes en serif.
+- **Formulaires** : selects natifs remplacés par des selects customisés
+  (chevron doré, hover bordure Or/50, focus Or), textarea obsidienne à
+  focus Or, cases à cocher custom dorées, « Générer le plan (IA) » en
+  dégradé Or + icône sparkles + lueur au survol.
+- **Canvas central** : lueur d'ambiance dorée derrière l'écran, transport
+  et contrôles en Or, barre de progression dorée (thumb doré luisant),
+  blocs de timeline en cartes Charbon — scène active bordée et lavisée
+  d'or, playhead doré.
+- **Scènes & voix** : cartes Charbon, scène active bord Or + lueur,
+  flèches de réorganisation Or, boutons voix fond Charbon texte Or,
+  transitions `all .3s ease-in-out` partout, focus `ring` Or.
+- **Icônes** : Material Symbols (vecteurs fins) conservés, **zéro emoji**,
+  zéro composant natif non stylé.
+- **Tests** : `tests/motion.test.js` **+4** (palette sans vert, palette
+  Or/Obsidienne, stepper dans l'en-tête, titres serif) ; les 2 checks
+  « badge Sprint 8 » adaptés en checks d'absence.
+
+**Vérifié** : `npm test` **1895/1895** (7 suites : 78 + 476 + 321 + 199 +
+218 + 154 + **449**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3227,7 +3271,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1891 assertions, 7 suites
+npm test                      # 1895 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3303,7 +3347,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1891 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1895 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
