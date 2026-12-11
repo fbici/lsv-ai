@@ -11,19 +11,19 @@
 
     /* ── Plan de démonstration (réel : même schéma que l'IA) ───────────── */
     const DEMO_RAW = {
-        title: 'Kofi lance son entreprise',
-        logline: 'Un jeune entrepreneur béninois transforme une idée en premier projet, malgré les doutes.',
+        title: 'Noah lance son studio',
+        logline: 'Un jeune créateur transforme une idée en premier projet, malgré les doutes.',
         characters: [
             {
-                name: 'Kofi',
-                description: 'Jeune entrepreneur déterminé, 28 ans.',
+                name: 'Noah',
+                description: 'Jeune créateur déterminé, 28 ans.',
                 palette: { skin: '#8d5524', hair: '#141414', primary: '#0d9488', secondary: '#0f172a' },
                 outfit: { type: 'casual', colors: { shirt: '#0d9488', pants: '#0f172a' } },
                 voiceGender: 'male'
             },
             {
-                name: 'Awa',
-                description: 'Amie entrepreneure, conseille et encourage.',
+                name: 'Léa',
+                description: 'Amie créatrice, conseille et encourage.',
                 palette: { skin: '#c68642', hair: '#1f1235', primary: '#7c3aed', secondary: '#1e1b4b' },
                 outfit: { type: 'casual', colors: { shirt: '#a78bfa', pants: '#1e1b4b' } },
                 voiceGender: 'female'
@@ -34,16 +34,16 @@
                 title: "L'étincelle",
                 durationHint: 6,
                 background: { decor: 'city-day', params: {} },
-                narration: 'Kofi arpente les rues de Cotonou, plein d idées en tête.',
+                narration: 'Noah arpente les rues de la ville, plein d idées en tête.',
                 dialogue: [],
-                direction: 'Kofi marche dans la ville au soleil levant.',
+                direction: 'Noah marche dans la ville au soleil levant.',
                 elements: [
                     { kind: 'object', key: 'building-tall', x: 0.16, y: 0.4, scale: 0.7 },
                     { kind: 'object', key: 'building-shop', x: 0.8, y: 0.55, scale: 0.6 },
-                    { kind: 'character', key: 'Kofi', x: 0.4, y: 0.86, scale: 1 },
+                    { kind: 'character', key: 'Noah', x: 0.4, y: 0.86, scale: 1 },
                     { kind: 'object', key: 'phone', x: 0.62, y: 0.7, scale: 1 }
                 ],
-                animation: [{ element: 'Kofi', kind: 'enter', at: 0.3, effect: 'fade-up' }],
+                animation: [{ element: 'Noah', kind: 'enter', at: 0.3, effect: 'fade-up' }],
                 sound: [{ kind: 'ambience', name: 'city', at: 0 }],
                 transition: { in: 'fade', out: 'slide-left' }
             },
@@ -53,18 +53,18 @@
                 background: { decor: 'market', params: {} },
                 narration: '',
                 dialogue: [
-                    { character: 'Awa', text: 'Tu es sûr de toi ? Le marché est difficile.', expression: 'reflection', gesture: 'talk' },
-                    { character: 'Kofi', text: "J'y crois. Je vais commencer petit.", expression: 'determination', gesture: 'point' }
+                    { character: 'Léa', text: 'Tu es sûr de toi ? Le marché est difficile.', expression: 'reflection', gesture: 'talk' },
+                    { character: 'Noah', text: "J'y crois. Je vais commencer petit.", expression: 'determination', gesture: 'point' }
                 ],
-                direction: 'Awa et Kofi se parlent devant les étals du marché.',
+                direction: 'Léa et Noah se parlent devant les étals du marché.',
                 elements: [
-                    { kind: 'character', key: 'Awa', x: 0.3, y: 0.88, scale: 1 },
-                    { kind: 'character', key: 'Kofi', x: 0.68, y: 0.88, scale: 1 },
+                    { kind: 'character', key: 'Léa', x: 0.3, y: 0.88, scale: 1 },
+                    { kind: 'character', key: 'Noah', x: 0.68, y: 0.88, scale: 1 },
                     { kind: 'object', key: 'box', x: 0.5, y: 0.72, scale: 0.8 }
                 ],
                 animation: [
-                    { element: 'Awa', kind: 'gesture', at: 1, effect: 'talk' },
-                    { element: 'Kofi', kind: 'gesture', at: 3, effect: 'talk' }
+                    { element: 'Léa', kind: 'gesture', at: 1, effect: 'talk' },
+                    { element: 'Noah', kind: 'gesture', at: 3, effect: 'talk' }
                 ],
                 sound: [{ kind: 'ambience', name: 'market', at: 0 }],
                 transition: { in: 'slide-left', out: 'fade' }
@@ -80,7 +80,7 @@
                     { kind: 'object', key: 'money', x: 0.5, y: 0.5, scale: 1.4 },
                     { kind: 'shape', key: 'star', x: 0.26, y: 0.3, scale: 1 },
                     { kind: 'shape', key: 'star', x: 0.76, y: 0.34, scale: 0.8 },
-                    { kind: 'character', key: 'Kofi', x: 0.5, y: 0.9, scale: 1.1 }
+                    { kind: 'character', key: 'Noah', x: 0.5, y: 0.9, scale: 1.1 }
                 ],
                 animation: [
                     { element: 'money', kind: 'enter', at: 0.4, effect: 'bounce' },
@@ -259,7 +259,6 @@
 
     function renderPanels() {
         M.PropertiesPanel.render(ctx());
-        M.CharactersPanel.render(ctx());
         M.TimelineView.render(ctx());
         renderVoice();
         renderStepper();
@@ -506,11 +505,9 @@
     /* Rend TOUTES les scènes en emplacements empilés (une seule visible). */
     function buildSlots(plan) {
         const stage = document.getElementById('mo-stage');
-        const empty = document.getElementById('mo-stage-empty');
         /* Sous-titres : nœud permanent, ré-inséré après le raclage du stage
            (Sprint 8 — buildSlots vide innerHTML à chaque édition). */
         const sub = document.getElementById('mo-sub-overlay');
-        if (empty) empty.classList.add('hidden');
         stage.innerHTML = '';
         const slots = [];
         plan.scenes.forEach((s, i) => {
@@ -1118,6 +1115,75 @@
         }
     }
 
+    /* ── Générer la vidéo (Sprint 9) ─────────────────────────────────────
+       Étape distincte de l'export fichier : images IA par scène (passerelle),
+       voix off (Piper), reconstruction avec fonds image, puis lecture auto. */
+    async function generateVideo() {
+        const plan = state.plan;
+        const btn = document.getElementById('mo-generate-video');
+        if (!plan) {
+            log('Charge ou génère d’abord un plan.', 'error');
+            return false;
+        }
+        if (btn) btn.disabled = true;
+        const done = (msg, kind) => {
+            if (btn) btn.disabled = false;
+            if (msg) log(msg, kind);
+        };
+        try {
+            let ok = 0;
+            let fail = 0;
+            for (let i = 0; i < plan.scenes.length; i++) {
+                const sc = plan.scenes[i];
+                if (sc.background && sc.background.imageSrc) { ok++; continue; }
+                log('Image ' + (i + 1) + '/' + plan.scenes.length + ' : ' + sc.title + '…');
+                try {
+                    const src = await M.ImageService.generateSceneImage(sc, plan.direction);
+                    if (src) {
+                        sc.background = sc.background || {};
+                        sc.background.imageSrc = src;
+                        ok++;
+                    } else {
+                        fail++;
+                    }
+                } catch (e) {
+                    fail++;
+                    log('Image ' + (i + 1) + ' en échec (repli décor).', 'error');
+                }
+            }
+            log('Images : ' + ok + ' générée(s)' + (fail ? ', ' + fail + ' en échec' : '') + '.');
+            log('Voix off : génération des pistes…');
+            try {
+                await generateVoiceAll();
+            } catch (e) {
+                log('Voix : échec partiel (la vidéo reste jouable).', 'error');
+            }
+            refreshAll();
+            if (state.tl) {
+                state.tl.seek(0);
+                showSlot(0, { force: true });
+                state.tl.play();
+                syncTransport();
+            }
+            done('Vidéo prête : lecture automatique.', 'ok');
+            track('motion_video_generated', {
+                scenes: plan.scenes.length,
+                images_ok: ok,
+                images_fail: fail
+            });
+            return true;
+        } catch (e) {
+            done(null);
+            setError(e);
+            return false;
+        }
+    }
+
+    function wireGenerateVideo() {
+        const btn = document.getElementById('mo-generate-video');
+        if (btn) btn.addEventListener('click', () => { generateVideo(); });
+    }
+
     async function generate() {
         const idea = (document.getElementById('mo-idea') || {}).value || '';
         const btn = document.getElementById('mo-generate');
@@ -1145,7 +1211,7 @@
        visible. */
     const FOLD_STORE = 'lsv-motion-folds';
     const TOPBAR_STORE = 'lsv-motion-topbar';
-    const FOLD_DEFAULT = ['mo-props-card', 'mo-log-card', 'mo-chars-card'];
+    const FOLD_DEFAULT = ['mo-props-card', 'mo-log-card'];
 
     function storeGet(key) {
         try { return window.localStorage.getItem(key); } catch (e) { return null; }
@@ -1218,7 +1284,7 @@
     function wireTopbarExtra() {
         const toggle = document.getElementById('mo-topbar-toggle');
         if (!toggle) return;
-        applyTopbar(storeGet(TOPBAR_STORE) !== '0'); /* défaut : ouvert */
+        applyTopbar(storeGet(TOPBAR_STORE) === '1'); /* défaut : fermé */
         toggle.addEventListener('click', () => {
             const extra = document.getElementById('mo-topbar-extra');
             const open = !!extra && extra.hasAttribute('hidden');
@@ -1241,18 +1307,17 @@
         wireVoice();
         wireCreation();
         wireTheater();
+        wireGenerateVideo();
         const ideaEl = document.getElementById('mo-idea');
         if (ideaEl) ideaEl.addEventListener('input', renderStepper);
         document.addEventListener('motion_export_done', () => {
             state.exportDone = true;
             renderStepper();
         });
-        M.CharactersPanel.wireAdd(() => ctx());
         const stage = document.getElementById('mo-stage');
         if (stage) stage.addEventListener('click', selectLayerFromEvent);
-        /* Rendu immédiat du plan de démonstration : le moteur est visible
-           dès l'ouverture (aucune attente réseau). */
-        loadDemo();
+        /* Pas de plan auto-chargé : le stage reste vide tant que l'utilisateur
+           ne génère pas ou ne charge pas la démonstration (Sprint 9). */
         syncUndoButtons();
         log('Moteur SVG prêt : ' + M.Components.keys().length + ' composants, ' +
             M.Decorators.keys().length + ' décors, ' +
@@ -1265,7 +1330,8 @@
         directionFromForm, log, setError, loadDemo, generate, syncTransport,
         mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
         saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
-        renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track
+        renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track,
+        generateVideo, wireGenerateVideo
     };
 
     if (document.readyState === 'loading') {

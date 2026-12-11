@@ -46,9 +46,14 @@
                 title="Exporter la vidéo (MP4 ou WebM, encodage temps réel)">
                 <span class="ms">movie</span> Exporter la vidéo
             </button>
-            <!-- Actions secondaires repliables (Sprint 8) : « Exporter la vidéo »
-                 reste toujours visible, le reste passe derrière la bascule. -->
-            <div class="mo-topbar-extra" id="mo-topbar-extra">
+            <!-- Bascule des actions secondaires : collée à « Exporter la vidéo »,
+                 groupe fermé par défaut (Sprint 9). -->
+            <button type="button" class="mo-tbtn" id="mo-topbar-toggle"
+                title="Afficher les actions" aria-expanded="false"
+                aria-controls="mo-topbar-extra">
+                <span class="ms">unfold_more</span>
+            </button>
+            <div class="mo-topbar-extra" id="mo-topbar-extra" hidden>
                 <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-save"
                     title="Enregistrer le plan dans le navigateur">
                     <span class="ms">save</span> Enregistrer
@@ -66,11 +71,6 @@
                     <input type="file" id="mo-import" accept="application/json,.json" hidden>
                 </label>
             </div>
-            <button type="button" class="mo-tbtn" id="mo-topbar-toggle"
-                title="Masquer les actions" aria-expanded="true"
-                aria-controls="mo-topbar-extra">
-                <span class="ms">unfold_less</span>
-            </button>
         </div>
     </header>
 
@@ -80,7 +80,7 @@
             <div class="mo-card" id="mo-idea-card">
                 <div class="mo-card-title"><span class="ms">lightbulb</span> Ton idée</div>
                 <textarea id="mo-idea" rows="4"
-                    placeholder="Ex : Crée une vidéo animée racontant l'histoire d'un jeune entrepreneur béninois qui décide de lancer sa première entreprise malgré les difficultés."></textarea>
+                    placeholder="Ex : Une vidéo qui explique comment lancer son premier business en 60 secondes."></textarea>
                 <div class="mo-field-row">
                     <label class="mo-field">
                         <span>Format</span>
@@ -167,19 +167,9 @@
                 <div class="mo-plan-logline" id="mo-plan-logline"></div>
                 <div class="mo-chars" id="mo-chars"></div>
                 <div class="mo-plan-meta" id="mo-plan-meta"></div>
-            </div>
-
-            <div class="mo-card" id="mo-chars-card">
-                <div class="mo-card-title"><span class="ms">group</span> Personnages
-                    <span class="mo-card-title-right">
-                        <span class="mo-count" id="mo-chars-count">0</span>
-                    </span>
-                </div>
-                <div id="mo-chars-list">
-                    <div class="mo-empty">Aucun personnage.</div>
-                </div>
-                <button type="button" class="mo-btn mo-btn-ghost" id="mo-char-add">
-                    <span class="ms">person_add</span> Ajouter un personnage
+                <button type="button" class="mo-btn mo-btn-primary" id="mo-generate-video"
+                    title="Générer les images IA, la voix et lancer la vidéo animée">
+                    <span class="ms">movie_creation</span> Générer la vidéo
                 </button>
             </div>
         </section>
@@ -187,10 +177,6 @@
         <!-- ── Scène ────────────────────────────────────────────────── -->
         <section class="mo-panel mo-panel-stage">
             <div class="mo-stage" id="mo-stage">
-                <div class="mo-stage-empty" id="mo-stage-empty">
-                    <span class="ms">theater_comedy</span>
-                    <p>Charge un plan pour afficher une scène SVG.</p>
-                </div>
                 <div class="mo-sub-overlay" id="mo-sub-overlay" hidden
                     aria-live="polite"></div>
             </div>
@@ -313,6 +299,7 @@
     <script src="../shared/config.js"></script>
     <script src="./core/schema.js"></script>
     <script src="./core/director.js"></script>
+    <script src="./core/image-service.js"></script>
     <script src="./svg/engine.js"></script>
     <script src="./svg/components.js"></script>
     <script src="./svg/characters.js"></script>

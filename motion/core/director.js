@@ -57,6 +57,7 @@
             '    { "title": "titre de scène",',
             '      "durationHint": 6,',
             '      "background": { "decor": "city-day|city-night|home|office|nature|studio|market|abstract", "params": {} },',
+            '      "imagePrompt": "English photo description of the scene background (for AI image generation)",',
             '      "narration": "texte du narrateur (vide si dialogues seuls)",',
             '      "dialogue": [ { "character": "nom du personnage", "text": "réplique",',
             '                      "expression": "joy|sadness|anger|surprise|fear|reflection|determination",',
@@ -206,9 +207,12 @@
                     ? {
                         decor: enumOf(s.background.decor, Sch.DECORS, 'abstract'),
                         params: (s.background.params && typeof s.background.params === 'object')
-                            ? s.background.params : {}
+                            ? s.background.params : {},
+                        imageSrc: (s.background.imageSrc &&
+                            /^(https?:\/\/|data:image\/)/i.test(String(s.background.imageSrc)))
+                            ? String(s.background.imageSrc) : ''
                     }
-                    : { decor: 'abstract', params: {} };
+                    : { decor: 'abstract', params: {}, imageSrc: '' };
                 const animation = (Array.isArray(s.animation) ? s.animation : [])
                     .filter(a => a && a.kind)
                     .slice(0, 30)
@@ -249,6 +253,7 @@
                     /* Métadonnées d'origine IA, conservées pour la génération
                        de scènes (Sprint 2 : le moteur SVG s'en nourrit). */
                     direction: clamp(s.direction, 600),
+                    imagePrompt: clamp(s.imagePrompt, 300),
                     elements: (Array.isArray(s.elements) ? s.elements : []).slice(0, 40)
                 };
             });

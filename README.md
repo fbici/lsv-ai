@@ -2884,13 +2884,59 @@ Refonte visuelle complète du studio selon le design system « Obsidienne & Or �
 
 ---
 
+### 2.52 LSV Motion Studio - Sprint 9 : images IA, Ken Burns & « Générer la vidéo » - v3.30.0
+
+Mécanisme des 2 codes de référence « Studio Film » : une idée → un plan →
+lecture → **bouton « Générer la vidéo »** qui produit une vraie vidéo animée
+(images IA par scène + voix off + Ken Burns). Correction du bug « image
+figée unique » et nettoyage UI (stage vide au chargement, topbar fermée,
+carte Personnages retirée, démo neutre).
+
+- **Bouton « Générer la vidéo »** (`#mo-generate-video`, movie_creation) dans
+  la carte Plan de production : pour chaque scène sans `background.imageSrc`,
+  appelle `M.ImageService.generateSceneImage` (passerelle
+  `POST /v1/images/generations`, modèle `agnes-image-2.1-flash`, JWT de
+  session uniquement — **zéro clé côté client**), puis `generateVoiceAll()`,
+  reconstruction + lecture automatique. Échec partiel = repli décor + journal
+  honnête ; quota images N par compte côté Gateway.
+- **`motion/core/image-service.js`** (nouveau) : `promptOf` (imagePrompt sinon
+  direction), `sizeFor` selon format (1024x576 / 1024x1024 / 576x1024),
+  `extractUrl` (url ou b64 → data-URI), erreurs 401/429/500 lisibles.
+- **Schéma & Directeur** : `imagePrompt` validé (string, clamp 300) ;
+  `background.imageSrc` (https/data:image) normalisé — le Directeur envoie le
+  champ `imagePrompt` dans le contrat IA.
+- **Fond image → SVG** : `engine.js` rend un `<image class="mo-bg-image"
+  data-bg-image>` plein cadre (`preserveAspectRatio slice`) **à la place** du
+  décor procédural ; personnages/objets restent au-dessus ; repli décor si
+  pas d'image.
+- **Ken Burns** : presets `ken-burns-in` / `ken-burns-out` dans `gestures.js`
+  (durée surchargeable) ; `playScene` applique un Ken Burns lent **auto** sur
+  tout fond image sans `scene.animation` — fini l’image figée.
+- **UI Sprint 9** : topbar secondaire **fermée par défaut** (toggle juste
+  avant « Exporter la vidéo », `aria-expanded` + icône `unfold_more`) ;
+  placeholder idée neutre (sans Bénin) ; **stage vide au chargement** (plus de
+  `#mo-stage-empty`, plus de démo auto — clic `#mo-demo` pour charger) ;
+  **carte Personnages supprimée** du HTML (modèle `plan.characters` conservé
+  pour dialogues/voix/chips) ; `FOLD_DEFAULT = ['mo-props-card', 'mo-log-card']`.
+- **Démo renommée** : Noah / Léa, « Noah lance son studio », villes génériques
+  (aucun Kofi / Cotonou / Bénin dans `main.js`).
+- **Tests** : `tests/motion.test.js` **449 → 476** (+27) — §9 chargement vide
+  puis clic démo, §11 modèle persos sans UI carte, §17 topbar fermée + toggle
+  adjacent, **nouvelle §18** (imagePrompt schéma/directeur, `<image>` fond,
+  Ken Burns durée + auto, image-service sans clé, bouton générer vidéo).
+
+**Vérifié** : `npm test` **1922/1922** (7 suites : 78 + 476 + 321 + 199 +
+218 + 154 + **476**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
 git clone <url-du-repo> lsv-ai
 cd lsv-ai
 npm install        # uniquement pour les tests (jsdom)
-npm test           # 6 suites : non-régression, interface, gateway, admin, studio, contact
+npm test           # 7 suites : non-régression, interface, gateway, admin, studio, contact, motion
 ```
 
 Ouvrir simplement `index.html` (double-clic) : l'application s'affiche et
@@ -3271,7 +3317,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1895 assertions, 7 suites
+npm test                      # 1922 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3347,7 +3393,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1895 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1922 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
@@ -3363,7 +3409,7 @@ npm test        # 1895 assertions (7 suites, hors ORIG=… voir plus bas)
 - Chat IA simulé (repli JSON) : conversation, réponse rendue ;
 - sanitisation Analytics, config absente, panne réseau, module absent.
 
-**`tests/public.test.js`** (471 assertions) — interface publique + sécurité
+**`tests/public.test.js`** (476 assertions) — interface publique + sécurité
 
 - éléments techniques absents (champ/statut/bouton de clé, console LSV) ;
 - scan du contenu public contre `Agnes`, `agnes-*`, `apihub`, `Bearer`, `sk-`,
@@ -3472,7 +3518,7 @@ npm test        # 1895 assertions (7 suites, hors ORIG=… voir plus bas)
   dans les deux sens (ni réécrit, ni remplacé), résultat envoyable vers
   l'image ou la vidéo, Enhancer d'origine inchangé.
 
-**`tests/gateway.test.mjs`** (304 assertions) — passerelle
+**`tests/gateway.test.mjs`** (321 assertions) — passerelle
 
 - routage (y compris préfixe `/functions/v1/lsv-gateway`), injection de la clé
   serveur, rejet de l'authorization client ;
@@ -3522,7 +3568,7 @@ npm test        # 1895 assertions (7 suites, hors ORIG=… voir plus bas)
   valeur de clé, flux SSE relais tel quel, erreur amont sanitisée en 502 avec
   statut amont structuré.
 
-**`tests/admin.test.js`** (179 assertions)
+**`tests/admin.test.js`** (199 assertions)
 
 - configuration absente / non authentifié → dashboard inaccessible ;
 - mauvais identifiants → accès refusé ;
@@ -3591,6 +3637,23 @@ npm test        # 1895 assertions (7 suites, hors ORIG=… voir plus bas)
 - **visionneuse du portrait** : vignette en `<button>` avec `aria-haspopup`,
   ouverture au clic, fermeture par le bouton et par le clic sur le fond,
   focus restitué à la vignette, clic sur l'image (hors fond) sans fermeture.
+
+**`tests/motion.test.js`** (476 assertions) — LSV Motion Studio (`/motion/`, 7ᵉ suite)
+
+- schéma, directeur IA (sans réseau), moteur SVG, personnages, décors,
+  composants ;
+- page Motion rendue sous jsdom : **chargement vide** (aucune démo auto),
+  clic `#mo-demo` → démo Noah / Léa (aucun Kofi / Cotonou / Bénin) ;
+- timeline & animation, édition & sauvegarde, voix/audio/sous-titres,
+  export vidéo, atelier de création, rendu ;
+- interface repliable : topbar secondaire **fermée par défaut** (toggle
+  adjacent à « Exporter la vidéo »), `FOLD_DEFAULT`, carte Personnages
+  absente du HTML (modèle `plan.characters` intact) ;
+- images IA & Ken Burns (§18) : `imagePrompt` clamp 300, `<image>` de fond
+  avec repli décor, presets `ken-burns-*` appliqués auto par `playScene`,
+  `image-service` sans clé côté client (JWT + Gateway), bouton
+  « Générer la vidéo » ;
+- zéro erreur console après chaque section, aucun secret dans le bundle.
 
 ---
 

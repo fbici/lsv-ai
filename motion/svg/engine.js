@@ -148,13 +148,27 @@
         });
         svg.classList.add('lsv-motion-scene');
 
-        /* Décor de fond : plein cadre, toujours en dessous. */
+        /* Décor de fond : image IA si fournie, sinon décor procédural.
+           L'image remplace le décor ; personnages/objets restent au-dessus. */
         const decorKey = scene.background && scene.background.decor
             ? scene.background.decor : 'abstract';
-        const bg = M.Decorators.render(decorKey, scene.background && scene.background.params,
-            size.w, size.h, 'bg-' + scene.id);
-        bg.setAttribute('data-layer', 'background');
-        svg.appendChild(bg);
+        const imgSrc = scene.background && scene.background.imageSrc;
+        if (imgSrc && /^(https?:\/\/|data:image\/)/i.test(String(imgSrc))) {
+            const bgImg = el('image', {
+                href: String(imgSrc),
+                x: 0, y: 0, width: size.w, height: size.h,
+                preserveAspectRatio: 'xMidYMid slice',
+                'data-layer': 'background',
+                'data-bg-image': '1'
+            });
+            bgImg.classList.add('mo-bg-image');
+            svg.appendChild(bgImg);
+        } else {
+            const bg = M.Decorators.render(decorKey, scene.background && scene.background.params,
+                size.w, size.h, 'bg-' + scene.id);
+            bg.setAttribute('data-layer', 'background');
+            svg.appendChild(bg);
+        }
 
         /* Calques : tri stable par zIndex croissant. */
         const layers = (Array.isArray(scene.layers) ? scene.layers : []).slice();

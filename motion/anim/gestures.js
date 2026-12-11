@@ -22,7 +22,10 @@
         'point': { from: null, to: { rotation: -5, duration: 0.3, yoyo: true, repeat: 3, ease: 'sine.inOut' } },
         'react': { from: null, to: { scale: 1.07, duration: 0.2, yoyo: true, repeat: 3, ease: 'power1.inOut' } },
         /* Respiration de fond (infinie — à kill() à l'arrêt) */
-        'idle': { from: null, to: { y: -5, duration: 1.2, yoyo: true, repeat: -1, ease: 'sine.inOut' } }
+        'idle': { from: null, to: { y: -5, duration: 1.2, yoyo: true, repeat: -1, ease: 'sine.inOut' } },
+        /* Ken Burns sur fonds image (durée pilotée par opts.duration) */
+        'ken-burns-in': { from: { scale: 1, x: 0, y: 0 }, to: { scale: 1.12, x: 0, y: 0, duration: 6, ease: 'none' } },
+        'ken-burns-out': { from: { scale: 1.12, x: 0, y: 0 }, to: { scale: 1, x: 0, y: 0, duration: 6, ease: 'none' } }
     };
 
     function has(name) {
@@ -64,6 +67,9 @@
             paused: !!(opts && opts.paused),
             delay: (opts && Number(opts.delay)) || 0
         });
+        if (opts && Number(opts.duration) > 0 && (name === 'ken-burns-in' || name === 'ken-burns-out')) {
+            to.duration = Number(opts.duration);
+        }
         if (opts && opts.onComplete) to.onComplete = opts.onComplete;
         if (spec.from) return gsap.fromTo(target, spec.from, to);
         return gsap.to(target, to);
@@ -83,10 +89,25 @@
             const preset = presetFor(entry);
             const tw = apply(target, preset, {
                 paused: !!(opts && opts.paused),
-                delay: (Number(entry.at) || 0) + ((opts && Number(opts.delay)) || 0)
+                delay: (Number(entry.at) || 0) + ((opts && Number(opts.delay)) || 0),
+                duration: (opts && Number(opts.duration)) || 0
             });
             if (tw) tweens.push(tw);
         });
+        /* Fonds image sans animation déclarée : Ken Burns lent automatique. */
+        if (scene.background && scene.background.imageSrc && !scene.animation.length) {
+            const bg = svg.querySelector('.mo-bg-image') ||
+                svg.querySelector('[data-bg-image]');
+            if (bg) {
+                const dur = (opts && Number(opts.duration)) ||
+                    (Number(scene.duration) > 0 ? Number(scene.duration) : 6);
+                const tw = apply(bg, 'ken-burns-in', {
+                    paused: !!(opts && opts.paused),
+                    duration: dur
+                });
+                if (tw) tweens.push(tw);
+            }
+        }
         return tweens;
     }
 

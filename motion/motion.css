@@ -478,6 +478,7 @@ a:focus-visible,
 }
 
 .mo-plan-meta { font-size: 0.76rem; color: var(--mo-ink-dim); line-height: 1.5; }
+#mo-generate-video { width: 100%; margin-top: 0.75rem; }
 
 /* ── Scène ────────────────────────────────────────────────────────────── */
 .mo-panel-stage { position: sticky; top: 74px; align-self: start; }
@@ -566,13 +567,6 @@ a:focus-visible,
     border-radius: 10px;
     box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
 }
-
-.mo-stage-empty {
-    text-align: center;
-    color: var(--mo-ink-dim);
-}
-.mo-stage-empty .ms { font-size: 54px; opacity: 0.5; color: var(--mo-gold); }
-.mo-stage-empty p { font-size: 0.85rem; }
 
 /* Sous-titres en aperçu : bandeau bas du stage, mot à mot.
    z-index 4 : au-dessus des scènes/vignette, sous le rebours théâtre (5). */

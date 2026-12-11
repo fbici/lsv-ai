@@ -189,7 +189,17 @@
                     if (DECORS.indexOf(s.background.decor) < 0) {
                         err(n + ' : décor inconnu ' + s.background.decor);
                     }
+                    if (s.background.imageSrc != null && s.background.imageSrc !== '') {
+                        const src = String(s.background.imageSrc);
+                        if (!/^(https?:\/\/|data:image\/)/i.test(src)) {
+                            err(n + ' : image de fond invalide');
+                        }
+                    }
                 } else err(n + ' sans décor');
+                if (s && s.imagePrompt != null && s.imagePrompt !== '' &&
+                    typeof s.imagePrompt !== 'string') {
+                    err(n + ' : imagePrompt invalide');
+                }
                 if (s && Array.isArray(s.layers)) {
                     const lids = {};
                     s.layers.forEach((l, k) => {

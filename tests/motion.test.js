@@ -409,9 +409,35 @@ function fixtureRaw() {
     check('fallback lisible', Comp.fallback('x').querySelector('text').textContent === 'x');
 
     console.log('\n=== 9. PAGE MOTION (rendu réel) ===');
-    check('la page affiche le plan de démonstration',
+    /* Sprint 9 : rien par défaut — stage vide, pas de plan auto-chargé. */
+    check('au chargement : stage vide (aucune scène)',
+        !w.document.querySelector('#mo-stage svg.lsv-motion-scene') &&
+        !w.document.querySelector('#mo-stage .mo-scene-slot'));
+    check('au chargement : plan card masquée',
+        w.document.getElementById('mo-plan-card').classList.contains('mo-card-hidden'));
+    check('au chargement : topbar secondaire fermée',
+        w.document.getElementById('mo-topbar-extra').hasAttribute('hidden') &&
+        w.document.getElementById('mo-topbar-toggle').getAttribute('aria-expanded') === 'false');
+    check('au chargement : stage-empty absent (rien par défaut)',
+        !w.document.getElementById('mo-stage-empty'));
+    check('au chargement : carte Personnages absente',
+        !w.document.getElementById('mo-chars-card') &&
+        !w.document.getElementById('mo-char-add'));
+    check('placeholder idée sans référence Bénin',
+        !/béninois|benin|Bénin/i.test(
+            w.document.getElementById('mo-idea').getAttribute('placeholder') || ''));
+    check('bouton « Générer la vidéo » présent',
+        !!w.document.getElementById('mo-generate-video'));
+
+    /* Charger la démonstration pour le reste de la suite. */
+    w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 50));
+    check('démo chargée → scène SVG présente',
         !!w.document.querySelector('#mo-stage svg.lsv-motion-scene'));
     check('titre du plan visible', w.document.getElementById('mo-plan-title').textContent.length > 0);
+    check('démo renommée (sans Kofi/Cotonou/Bénin)',
+        !/Kofi|Cotonou|béninois/i.test(w.document.getElementById('mo-plan-title').textContent) &&
+        /Noah/.test(w.document.getElementById('mo-plan-title').textContent));
     check('3 scènes listées', w.document.querySelectorAll('.mo-scene-item').length === 3,
         w.document.querySelectorAll('.mo-scene-item').length);
     check('personnages en chips', w.document.querySelectorAll('.mo-char-chip').length === 2);
@@ -533,8 +559,8 @@ function fixtureRaw() {
     check('ancre .mo-anim dans les couches',
         svgSlot0.querySelectorAll('[data-layer] .mo-anim').length >= 3,
         svgSlot0.querySelectorAll('[data-layer] .mo-anim').length);
-    const kofiTarget = Gest.resolveTarget(svgSlot0, scene0, 'Kofi');
-    check('cible Kofi résolue (ancre .mo-anim)',
+    const kofiTarget = Gest.resolveTarget(svgSlot0, scene0, 'Noah');
+    check('cible Noah résolue (ancre .mo-anim)',
         !!kofiTarget && kofiTarget.classList.contains('mo-anim'));
     check('cible absente → null', Gest.resolveTarget(svgSlot0, scene0, 'Ghost') === null);
     const gTw = Gest.apply(kofiTarget, 'fade-up', { paused: true });
@@ -670,11 +696,15 @@ function fixtureRaw() {
 
     /* ── Structure de la page ── */
     check('panneaux d\'édition présents',
-        ['mo-props-body', 'mo-chars-list', 'mo-char-add', 'mo-tl-track',
+        ['mo-props-body', 'mo-tl-track',
             'mo-tl-playhead', 'mo-save', 'mo-projects', 'mo-export', 'mo-import',
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
+    check('panneau Personnages retiré de l\'UI (Sprint 9)',
+        !w.document.getElementById('mo-chars-list') &&
+        !w.document.getElementById('mo-char-add') &&
+        !w.document.getElementById('mo-chars-card'));
     check('badge de sprint retiré (aucune info dev en tête)',
         !w.document.querySelector('.mo-badge'));
     check('scripts d\'édition chargés avant main.js',
@@ -764,28 +794,23 @@ function fixtureRaw() {
     check('suppression → 3 scènes', App4.state.plan.scenes.length === 3,
         App4.state.plan.scenes.length);
 
-    /* ── Personnages ── */
-    check('deux lignes de personnages',
-        w.document.querySelectorAll('.pr-char-row').length === 2,
-        w.document.querySelectorAll('.pr-char-row').length);
-    const nameInput = w.document.querySelector('.pr-char-name');
-    nameInput.value = 'Kofi Édité';
-    nameInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    /* ── Personnages (modèle conservé, UI carte retirée) ── */
+    check('modèle personnages intact (2 pers.)',
+        App4.state.plan.characters.length === 2);
+    check('chips du plan toujours affichées',
+        w.document.querySelectorAll('.mo-char-chip').length === 2);
+    App4.mutate('renommage personnage test', p => {
+        p.characters[0].name = 'Noah Édité';
+    });
     check('renommage appliqué au plan',
-        App4.state.plan.characters[0].name === 'Kofi Édité');
+        App4.state.plan.characters[0].name === 'Noah Édité');
     check('chips du plan mise à jour',
-        /Kofi Édité/.test(w.document.getElementById('mo-chars').textContent));
+        /Noah Édité/.test(w.document.getElementById('mo-chars').textContent));
     w.document.getElementById('mo-undo').dispatchEvent(new w.Event('click', { bubbles: true }));
     check('undo restaure le nom du personnage',
-        App4.state.plan.characters[0].name === 'Kofi');
-    w.document.getElementById('mo-char-add').dispatchEvent(new w.Event('click', { bubbles: true }));
-    check('ajout de personnage → 3',
-        App4.state.plan.characters.length === 3 &&
-        w.document.querySelectorAll('.pr-char-row').length === 3);
-    w.document.querySelectorAll('.pr-char-del')[2]
-        .dispatchEvent(new w.Event('click', { bubbles: true }));
-    check('suppression de personnage → 2',
-        App4.state.plan.characters.length === 2);
+        App4.state.plan.characters[0].name === 'Noah');
+    check('aucun bouton d\'ajout personnage dans l\'UI',
+        !w.document.getElementById('mo-char-add'));
 
     /* ── Sauvegarde bouton ── */
     St.remove(App4.state.plan.id);
@@ -1205,7 +1230,7 @@ function fixtureRaw() {
     check('UI : avertissement « en erreur » dans le statut',
         /erreur/.test(w.document.getElementById('mo-voice-status').textContent),
         w.document.getElementById('mo-voice-status').textContent);
-    App5.state.plan.scenes[0].narration = 'Kofi arpente les rues de Cotonou, plein d idées en tête.';
+    App5.state.plan.scenes[0].narration = 'Noah arpente les rues de la ville, plein d idées en tête.';
 
     /* ── Journal propre : jamais de détails techniques (Sprint 7) ── */
     const vsSrc = fs.readFileSync(path.join(MOTION_DIR, 'audio', 'voice-service.js'), 'utf8');
@@ -1789,21 +1814,24 @@ function fixtureRaw() {
     const vid17 = w.document.getElementById('mo-export-video');
     check('repli : « Exporter la vidéo » hors du groupe repliable',
         !!vid17 && !!extra17 && !extra17.contains(vid17));
+    check('repli : bascule AVANT le groupe extra (collée à l export)',
+        !!tog17 && !!extra17 &&
+        (tog17.compareDocumentPosition(extra17) & w.Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
     check('repli : actions secondaires regroupées (sauvegarde/projets/export/import)',
         !!extra17 && ['mo-save', 'mo-projects', 'mo-export', 'mo-import']
             .every(id => !!extra17.querySelector('#' + id)));
-    check('repli : groupe ouvert par défaut, bascule cohérente',
-        !!tog17 && !extra17.hasAttribute('hidden') &&
-        tog17.getAttribute('aria-expanded') === 'true');
+    check('repli : groupe FERMÉ par défaut, bascule cohérente',
+        !!tog17 && extra17.hasAttribute('hidden') &&
+        tog17.getAttribute('aria-expanded') === 'false');
     tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
-    check('repli : clic bascule → actions masquées + état enregistré',
-        extra17.hasAttribute('hidden') &&
-        tog17.getAttribute('aria-expanded') === 'false' &&
-        w.localStorage.getItem('lsv-motion-topbar') === '0');
-    tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
-    check('repli : second clic → actions réaffichées',
+    check('repli : clic bascule → actions affichées + état enregistré',
         !extra17.hasAttribute('hidden') &&
+        tog17.getAttribute('aria-expanded') === 'true' &&
         w.localStorage.getItem('lsv-motion-topbar') === '1');
+    tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : second clic → actions masquées',
+        extra17.hasAttribute('hidden') &&
+        w.localStorage.getItem('lsv-motion-topbar') === '0');
 
     /* ── Cartes : un repli par titre, secondaires repliés par défaut ── */
     const cards17 = Array.from(w.document.querySelectorAll('.mo-card'))
@@ -1813,17 +1841,16 @@ function fixtureRaw() {
         folds17.length === cards17.length && folds17.length >= 5,
         folds17.length + '/' + cards17.length);
     const byId17 = id => w.document.getElementById(id);
-    check('repli : ids des cartes ajoutés (idées/scènes/personnages/journal)',
+    check('repli : ids des cartes (idées/scènes/journal) sans Personnages',
         !!byId17('mo-idea-card') && !!byId17('mo-scenes-card') &&
-        !!byId17('mo-chars-card') && !!byId17('mo-log-card'));
+        !!byId17('mo-log-card') && !byId17('mo-chars-card'));
     /* Propriétés peut déjà avoir été auto-ouverte par un clic couche plus
        tôt (§ sélection) : comportement voulu — le défaut est vérifié sur la
        source, l'ouverture live dans le test d'auto-ouverture plus bas. */
     const mainSrc17 = fs.readFileSync(path.join(MOTION_DIR, 'main.js'), 'utf8');
-    check('repli : défauts secondaires déclarés (Propriétés/Journal/Personnages)',
-        /FOLD_DEFAULT = \['mo-props-card', 'mo-log-card', 'mo-chars-card'\]/.test(mainSrc17) &&
-        byId17('mo-log-card').classList.contains('mo-card-collapsed') &&
-        byId17('mo-chars-card').classList.contains('mo-card-collapsed'));
+    check('repli : défauts secondaires déclarés (Propriétés/Journal)',
+        /FOLD_DEFAULT = \['mo-props-card', 'mo-log-card'\]/.test(mainSrc17) &&
+        byId17('mo-log-card').classList.contains('mo-card-collapsed'));
     check('repli : cartes essentielles dépliées (idée/scènes/voix)',
         !byId17('mo-idea-card').classList.contains('mo-card-collapsed') &&
         !byId17('mo-scenes-card').classList.contains('mo-card-collapsed') &&
@@ -1881,6 +1908,93 @@ function fixtureRaw() {
     check('typo : titres serif Playfair Display',
         /Playfair Display/.test(css17));
     check('zéro erreur console après la section 17', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ═══════════════════ 18. IMAGES IA & KEN BURNS (Sprint 9) ═════════════ */
+    console.log('\n=== 18. IMAGES IA & KEN BURNS (Sprint 9) ===');
+
+    /* Schéma : imagePrompt valide / invalide. */
+    const ipPlan = JSON.parse(JSON.stringify(planOk));
+    ipPlan.scenes[0].imagePrompt = 'photo d’une rue animée';
+    const vIp = Sch.validatePlan(ipPlan);
+    check('schéma : imagePrompt string accepté', vIp.ok, vIp.errors.join(' | '));
+    ipPlan.scenes[0].imagePrompt = 42;
+    const vIpBad = Sch.validatePlan(ipPlan);
+    check('schéma : imagePrompt non-string rejeté',
+        !vIpBad.ok && vIpBad.errors.some(e => /imagePrompt/.test(e)));
+
+    /* Directeur : imagePrompt normalisé + clampé à 300. */
+    const dirRaw = {
+        title: 'T', logline: 'L', tone: 'sérieux', format: '16:9',
+        characters: [{ name: 'N', description: 'd', palette: { skin: '#8d5524', hair: '#111', primary: '#000', secondary: '#111' }, outfit: { type: 'casual', colors: { shirt: '#000', pants: '#111' } }, voiceGender: 'male' }],
+        scenes: [{ title: 'S1', narration: 'N.', dialogue: [], durationHint: 5, background: { decor: 'city', imageSrc: '', imagePrompt: '' }, characters: [], animation: 'fade' }],
+        direction: { format: '16:9', tone: 'sérieux', resolution: { w: 1920, h: 1080 }, scenesTarget: 0 }
+    };
+    dirRaw.scenes[0].imagePrompt = 'x'.repeat(400);
+    const dirNorm = M.Director.normalize(JSON.parse(JSON.stringify(dirRaw)), null);
+    check('directeur : imagePrompt clampé à 300',
+        dirNorm.scenes[0].imagePrompt.length === 300,
+        dirNorm.scenes[0].imagePrompt.length);
+
+    /* Fond image → <image> SVG plein cadre (rendu hors page via renderScene). */
+    const bgPlan = JSON.parse(JSON.stringify(planOk));
+    bgPlan.scenes[0].background.imageSrc = 'https://example.com/bg.jpg';
+    M.SVGEngine.buildLayers(bgPlan);
+    const bgSvg = M.SVGEngine.renderScene(bgPlan, 0);
+    const bgImg = bgSvg.querySelector('.mo-bg-image') ||
+        bgSvg.querySelector('[data-bg-image]');
+    check('fond image → <image data-bg-image> rendu', !!bgImg &&
+        bgImg.tagName.toLowerCase() === 'image' &&
+        bgImg.getAttribute('data-bg-image') === '1');
+    check('fond image : href conservé',
+        !!bgImg && /bg\.jpg/.test(bgImg.getAttribute('href') || ''));
+
+    /* Ken Burns presets + auto au playScene. */
+    check('gestures : presets ken-burns-in/out',
+        typeof Gest.PRESETS['ken-burns-in'] === 'object' &&
+        typeof Gest.PRESETS['ken-burns-out'] === 'object');
+    const kbTw = Gest.apply(bgImg, 'ken-burns-in', { paused: true, duration: 4 });
+    check('ken-burns-in : durée surchargée (4 s)', !!kbTw &&
+        Math.abs(kbTw.duration() - 4) < 0.05, kbTw && kbTw.duration());
+    const kbScene = Object.assign({}, bgPlan.scenes[0], {
+        animation: [],
+        duration: 8
+    });
+    const kbAuto = Gest.playScene(bgSvg, kbScene, { paused: true });
+    check('playScene : Ken Burns auto sur fond image sans animation',
+        kbAuto.length === 1 && Math.abs(kbAuto[0].duration() - 8) < 0.05,
+        kbAuto.length + '/' + (kbAuto[0] && kbAuto[0].duration()));
+
+    /* image-service : pas de clé côté client, JWT + gateway uniquement. */
+    check('image-service exposé', !!M.ImageService &&
+        typeof M.ImageService.generateSceneImage === 'function');
+    const isrc = fs.readFileSync(path.join(MOTION_DIR, 'core', 'image-service.js'), 'utf8');
+    check('image-service : aucune clé API dans le source',
+        !/sk-[a-z0-9]{8,}|agnes_api|service_role|Bearer sk-/i.test(isrc));
+    check('image-service : JWT de session + passerelle uniquement',
+        /lsv4_account/.test(isrc) && /LSV_GATEWAY_URL/.test(isrc) &&
+        /\/v1\/images\/generations/.test(isrc) && /agnes-image-2\.1-flash/.test(isrc));
+    check('image-service : promptOf → imagePrompt sinon direction',
+        M.ImageService.promptOf({ imagePrompt: 'p', direction: 'd' }) === 'p' &&
+        M.ImageService.promptOf({ direction: 'd' }) === 'd');
+    check('image-service : sizes selon format',
+        M.ImageService.sizeFor({ format: '16:9' }) === '1024x576' &&
+        M.ImageService.sizeFor({ format: '1:1' }) === '1024x1024' &&
+        M.ImageService.sizeFor({ format: '9:16' }) === '576x1024');
+    check('image-service : extractUrl url + b64',
+        M.ImageService.extractUrl({ data: [{ url: 'https://a/b.png' }] }) === 'https://a/b.png' &&
+        M.ImageService.extractUrl({ data: [{ b64_json: 'AAA' }] }) === 'data:image/png;base64,AAA');
+    let isNoTok = '';
+    try { await M.ImageService.generateSceneImage({ imagePrompt: 'x' }, { format: '16:9' }); }
+    catch (e) { isNoTok = e.message; }
+    check('image-service : sans session → erreur honnête',
+        /connexion requise/i.test(isNoTok), isNoTok);
+
+    /* Bouton « Générer la vidéo » câblé. */
+    check('générer vidéo : module exporté',
+        typeof App.generateVideo === 'function' && typeof App.wireGenerateVideo === 'function');
+
+    check('zéro erreur console après la section 18', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */
