@@ -2976,6 +2976,75 @@ en menu déroulant).
 
 ---
 
+### 2.54 LSV Motion Studio — v3.32.0 : moteur vidéo film (plan LLM → lecture GSAP → export)
+
+Nouveau parcours « Générer la vidéo » (carte Idée) : le Directeur rend un
+plan JSON strict (6 layouts), les médias sont préchargés, le film est un DOM
+1080×1920 animé **exclusivement par GSAP** avec lecteur intégré — l'export
+reste le MediaRecorder existant (exception demandée, dialogue + MP4/WebM
+temps réel conservés).
+
+- **Plan** (`motion/film/film-plan.js`) : `promptFor` décrit les 6 layouts
+  (hero, chiffre, citation, liste, versus, icône) en JSON strict ;
+  `sanitizeJSON` (blocs markdown, guillemets intelligents, quotes simples
+  ciblées, virgules finales), `balanceJSON`, repli scène par scène
+  (`extractScenesManually` — lecture arrière de bloc : démarre avant le
+  guillemet ouvrant, sinon l'accolade n'était jamais trouvée), puis
+  `normalizeFilm` (ids `mo_film_N`, clamps par champ, layout inconnu →
+  hero, chiffre arrondi borné, dur 6 s, scènes vides écartées) ;
+  `generate()` exige la session et n'émet aucune requête sans JWT.
+- **Médias** (`film-assets.js`) : icônes Iconify résolues en data-URI
+  (repli étoile dorée, cache partagé, timeout 8 s), images Agnes via
+  `ImageService` (échec → fond dégradé), voix via `VoiceService.generate` →
+  `sc.dur = clamp(duréeAudio + 1.2, 6, 40)` (aucun audio → 6 s),
+  `sc.tts = 'piper' | 'browser'`, `sc.blobKey` en cache — tout en
+  best-effort (une scène ratée ne bloque jamais le film).
+- **Construction** (`film-build.js`) : thème Obsidienne & Or strict
+  (`#08080D` / `#D4AF37`), conteneur `#mo-film` 1080×1920, une couche par
+  scène avec `data-layout` (kicker + titre mot à mot, compteur + anneau
+  stroke, citation + auteur, items numérotés, gauche/VS/droite, icône),
+  sous-titres `.cw` un par mot du dialogue, HUD barre + numéro de scène,
+  `fitSize` sans contexte, segments cumulés + `sceneAt`.
+- **Animation** (`film-anim.js`) : cycle de transitions fade → slide →
+  zoom → wipe, entrées de mots (stagger 0,06 s), Ken Burns sur le fond,
+  compteur animé, révélation des sous-titres, barre HUD sur toute la
+  scène ; master GSAP avec `onUpdate` / `onComplete` / `onScene` —
+  **correctif GSAP** : un enfant `paused` (`_ts = 0`) est exclu du calcul
+  de durée du parent, ce qui coupait la dernière scène à la lecture
+  (master à 30 s au lieu de 36) ; chaque scène est repassée en marche
+  après son ajout (le master, en pause, reste le seul pilote).
+- **Rendu export** (`film-canvas.js`) : dessin canvas synchrone de la
+  scène à l'instant t (mêmes règles d'alpha, transitions, sous-titres et
+  HUD que la lecture) ; `render/exporter.js` appelle
+  `stage.drawFrame(ctx, t, res)` quand l'adaptateur le fournit, sinon
+  l'ancien chemin slots + cues.
+- **Lecteur** (`film-player.js`) : horloge unique `activeTl()` (le film
+  remplace la timeline du plan — transport, scrub, recherche et compte à
+  rebours suivent), voix par scène coupée à l'export, `fit()` (ResizeObserver)
+  en `translate(-50%,-50%) scale(k)`, `exportPlan()` (plan 9:16
+  1080×1920 30 i/s, pistes audio réelles, `burnIn: false`),
+  `stageAdapter()` (`tl/slots/show/drawFrame`) pour l'exportateur,
+  fermeture propre par ✕ (`destroyFilm`).
+- **Page** : bouton « Générer la vidéo » dans la carte Idée, classe
+  `.mo-film-on` qui masque le storyboard SVG et les sous-titres aperçu
+  (fin de l'« image bizarre » au démarrage de la génération),
+  `videoExport()` branché sur le film (sinon chemin plan inchangé),
+  journal en français (« Plan vidéo (IA)… / Préparation des médias… /
+  Construction du film… / Vidéo prête : lecture automatique. »).
+- **Tests** : `tests/motion.test.js` **505 → 587** (+82, section 19) —
+  modules exposés + ordre des scripts, sanitize/balance/extract/normalize/
+  prompt + erreurs françaises, assets (`clampDur`, `prepare` stubé sans
+  réseau), build (6 layouts, segments, scèneAt), anim (durées 6 s / 36 s,
+  master en pause), canvas (FakeCtx, `transitionState`, `wordAlpha`),
+  player (API d'horloge, `exportPlan`, `stageAdapter`, `destroy`),
+  de bout en bout `generateVideo` → boîte d'export → `destroyFilm`,
+  zéro erreur console.
+
+**Vérifié** : `npm test` **2033/2033** (7 suites : 78 + 476 + 321 + 199 +
+218 + 154 + **587**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3363,7 +3432,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1951 assertions, 7 suites
+npm test                      # 2033 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3439,7 +3508,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1951 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 2033 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
@@ -3684,7 +3753,7 @@ npm test        # 1951 assertions (7 suites, hors ORIG=… voir plus bas)
   ouverture au clic, fermeture par le bouton et par le clic sur le fond,
   focus restitué à la vignette, clic sur l'image (hors fond) sans fermeture.
 
-**`tests/motion.test.js`** (505 assertions) — LSV Motion Studio (`/motion/`, 7ᵉ suite)
+**`tests/motion.test.js`** (587 assertions) — LSV Motion Studio (`/motion/`, 7ᵉ suite)
 
 - schéma, directeur IA (sans réseau), moteur SVG, personnages, décors,
   composants ;

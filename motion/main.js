@@ -13,8 +13,37 @@
 
     const state = {
         plan: null, sceneIndex: 0, tl: null, slots: [], scrubbing: false,
-        selectedLayerId: null, history: null
+        selectedLayerId: null, history: null,
+        /* Film (moteur de génération vidéo v3.32) : lecteur actif ou null.
+           Tant qu'un film est monté, le storyboard SVG est masqué. */
+        film: null, filmSceneIndex: -1
     };
+
+    /* Horloge active : le film remplace la timeline du plan (transport,
+       recherche, compte à rebours — un seul moteur de temps à l'écran). */
+    function activeTl() {
+        return state.film ? state.film.tl : state.tl;
+    }
+
+    /* Referme proprement le film (bouton ✕, nouveau plan, nouvelle vidéo). */
+    function destroyFilm(silent) {
+        const film = state.film;
+        if (!film) return false;
+        state.film = null;
+        state.filmSceneIndex = -1;
+        try { film.destroy(); } catch (e) { /* best-effort */ }
+        const close = document.getElementById('mo-film-close');
+        if (close) close.hidden = true;
+        const stage = document.getElementById('mo-stage');
+        if (stage) stage.classList.remove('mo-film-on');
+        if (!silent) log('Film fermé — le storyboard du plan reprend.', 'ok');
+        return true;
+    }
+
+    function wireFilmClose() {
+        const close = document.getElementById('mo-film-close');
+        if (close) close.addEventListener('click', () => { destroyFilm(); });
+    }
 
     /* ── Journal ────────────────────────────────────────────────────────── */
     /* Les erreurs brutes (navigateur, import dynamique, chemins internes)
@@ -85,6 +114,9 @@
             return false;
         }
         cancelCountdown();
+        /* Nouveau plan : le film monté serait périmé (on le referme d'abord
+           pour que le stage redevienne le storyboard SVG). */
+        destroyFilm(true);
         M.SVGEngine.buildLayers(plan);
         if (state.tl) state.tl.destroy();
         /* Nouveau projet : pool audio d'export jeté (éléments liés à l'ancien
@@ -156,21 +188,24 @@
     }
 
     /* Reconstruit l'ensemble de l'UI après une mutation (conservant la
-       scène active et la sélection quand elles existent encore). */
+       scène active et la sélection quand elles existent encore).
+       En mode film, le stage n'est pas touché (le film reste monté). */
     function refreshAll() {
         const plan = state.plan;
         if (!plan) return;
         if (state.sceneIndex >= plan.scenes.length) state.sceneIndex = plan.scenes.length - 1;
-        state.slots = buildSlots(plan);
-        /* Recrée la timeline sur la nouvelle durée (sans perdre la position). */
-        const keep = state.tl ? state.tl.time : 0;
-        if (state.tl) state.tl.destroy();
-        state.tl = M.Timeline.create(plan);
-        wireTimeline(state.tl);
-        state.tl.seek(Math.min(keep, state.tl.duration));
+        if (!state.film) {
+            state.slots = buildSlots(plan);
+            /* Recrée la timeline sur la nouvelle durée (sans perdre la position). */
+            const keep = state.tl ? state.tl.time : 0;
+            if (state.tl) state.tl.destroy();
+            state.tl = M.Timeline.create(plan);
+            wireTimeline(state.tl);
+            state.tl.seek(Math.min(keep, state.tl.duration));
+            showSlot(state.sceneIndex, { force: true, instant: true });
+        }
         renderPlanCard(plan);
         renderSceneList(plan);
-        showSlot(state.sceneIndex, { force: true, instant: true });
         renderPanels();
         syncTransport();
         syncUndoButtons();
@@ -370,9 +405,12 @@
 
     /* ── Export vidéo (Sprint 6) ─────────────────────────────────────────── */
     /* Ouvre la boîte d'export en lui passant un stage « vivant » : les
-       getters évitent une référence périmée si l'UI est reconstruite. */
+       getters évitent une référence périmée si l'UI est reconstruite.
+       Mode film (v3.32) : le plan d'export et le stage viennent du film
+       (rendu canvas via stage.drawFrame) — l'export reste MediaRecorder. */
     function videoExport() {
-        if (!state.plan) {
+        const film = state.film;
+        if (!state.plan && !film) {
             log('Charge un plan avant d’exporter la vidéo.', 'error');
             return false;
         }
@@ -380,14 +418,22 @@
             log('Un export est déjà en cours : attends sa fin ou annule-le.', 'error');
             return false;
         }
-        if (!state.slots.length) state.slots = buildSlots(state.plan);
-        const stage = {
-            slots: () => state.slots,
-            tl: () => state.tl,
-            show: (i, o) => showSlot(i, o)
-        };
+        let plan;
+        let stage;
+        if (film) {
+            plan = film.exportPlan();
+            stage = film.stageAdapter();
+        } else {
+            if (!state.slots.length) state.slots = buildSlots(state.plan);
+            plan = state.plan;
+            stage = {
+                slots: () => state.slots,
+                tl: () => state.tl,
+                show: (i, o) => showSlot(i, o)
+            };
+        }
         return M.ExportDialog.open({
-            plan: state.plan,
+            plan: plan,
             stage: stage,
             log: log,
             track: track
@@ -451,10 +497,11 @@
         return slots;
     }
 
-    /* Affiche un emplacement de scène (transition à l'entrée, gestes). */
+    /* Affiche un emplacement de scène (transition à l'entrée, gestes).
+       En mode film, le stage est au film : aucun remplacement SVG. */
     function showSlot(index, opts) {
         const plan = state.plan;
-        if (!plan || !state.slots.length) return;
+        if (state.film || !plan || !state.slots.length) return;
         const i = Math.max(0, Math.min(index, state.slots.length - 1));
         const force = !!(opts && opts.force);
         if (!force && i === state.sceneIndex && state.slots[i] &&
@@ -555,7 +602,7 @@
     }
 
     function renderScene(index, opts) {
-        if (!state.plan) return;
+        if (!state.plan || state.film) return;
         try {
             if (!state.slots.length) state.slots = buildSlots(state.plan);
             showSlot(index, opts);
@@ -566,7 +613,7 @@
 
     /* ── Transport & timeline (Sprint 3) ────────────────────────────────── */
     function syncTransport() {
-        const tl = state.tl;
+        const tl = activeTl();
         const seek = document.getElementById('mo-seek');
         const time = document.getElementById('mo-time');
         if (!tl) return;
@@ -610,32 +657,36 @@
         /* Pendant un export, l'horloge appartient à l'exporteur. */
         const busy = () => !!(M.Exporter && M.Exporter.isRunning());
         if (play) play.addEventListener('click', () => {
-            if (!state.tl || busy()) return;
+            const tl = activeTl();
+            if (!tl || busy()) return;
             /* Un second clic pendant le rebours l'annule (pause d'intention). */
             if (state.countdownTimer) { cancelCountdown(); return; }
             const cd = document.getElementById('mo-countdown-toggle');
-            if (cd && cd.checked && !state.tl.playing) {
+            if (cd && cd.checked && !tl.playing) {
                 startCountdown(() => {
-                    if (state.tl) { state.tl.play(); syncTransport(); }
+                    const t = activeTl();
+                    if (t) { t.play(); syncTransport(); }
                 });
                 return;
             }
-            state.tl.toggle();
+            tl.toggle();
             syncTransport();
         });
         if (stop) stop.addEventListener('click', () => {
-            if (!state.tl || busy()) return;
+            const tl = activeTl();
+            if (!tl || busy()) return;
             cancelCountdown();
-            state.tl.stop();
+            tl.stop();
             showSlot(0, { force: true });
             syncTransport();
         });
         if (seek) {
             seek.addEventListener('input', () => {
-                if (!state.tl || busy()) return;
+                const tl = activeTl();
+                if (!tl || busy()) return;
                 cancelCountdown();
                 state.scrubbing = true;
-                state.tl.seek(Number(seek.value));
+                tl.seek(Number(seek.value));
                 syncTransport();
             });
             seek.addEventListener('change', () => {
@@ -644,7 +695,8 @@
             });
         }
         if (loop) loop.addEventListener('change', () => {
-            if (state.tl) state.tl.loop = loop.checked;
+            const tl = activeTl();
+            if (tl) tl.loop = loop.checked;
         });
     }
 
@@ -1040,14 +1092,25 @@
         return plan;
     }
 
-    /* ── Générer la vidéo (Sprint 9) ─────────────────────────────────────
-       Étape distincte de l'export fichier : images IA par scène (passerelle),
-       voix off (Piper), reconstruction avec fonds image, puis lecture auto. */
+    /* ── Générer la vidéo (moteur v3.32) ──────────────────────────────────
+       Étapes : plan de film IA (passerelle) → préparation des médias
+       (icônes, images Agnes, voix) → construction DOM 1080×1920 → animation
+       GSAP → lecture automatique. L'export fichier reste MediaRecorder. */
     async function generateVideo() {
-        const plan = state.plan;
         const btn = document.getElementById('mo-generate-video');
-        if (!plan) {
-            log('Charge ou génère d’abord un plan.', 'error');
+        const ideaEl = document.getElementById('mo-idea');
+        const subject = String((ideaEl && ideaEl.value) || '').trim() ||
+            (state.plan
+                ? (state.plan.name +
+                    (state.plan.scenario && state.plan.scenario.logline
+                        ? ' — ' + state.plan.scenario.logline : ''))
+                : '');
+        if (!subject) {
+            log('Écris une idée (ou charge un plan) pour générer la vidéo.', 'error');
+            return false;
+        }
+        if (!M.FilmPlan || !M.FilmAssets || !M.FilmPlayer) {
+            log('Moteur de vidéo indisponible : recharge la page.', 'error');
             return false;
         }
         if (btn) btn.disabled = true;
@@ -1056,52 +1119,56 @@
             if (msg) log(msg, kind);
         };
         try {
-            let ok = 0;
-            let fail = 0;
-            for (let i = 0; i < plan.scenes.length; i++) {
-                const sc = plan.scenes[i];
-                if (sc.background && sc.background.imageSrc) { ok++; continue; }
-                log('Image ' + (i + 1) + '/' + plan.scenes.length + ' : ' + sc.title + '…');
-                try {
-                    const src = await M.ImageService.generateSceneImage(sc, plan.direction);
-                    if (src) {
-                        sc.background = sc.background || {};
-                        sc.background.imageSrc = src;
-                        ok++;
-                    } else {
-                        fail++;
-                    }
-                } catch (e) {
-                    fail++;
-                    log('Image ' + (i + 1) + ' en échec (repli décor).', 'error');
-                }
-            }
-            log('Images : ' + ok + ' générée(s)' + (fail ? ', ' + fail + ' en échec' : '') + '.');
-            log('Voix off : génération des pistes…');
-            try {
-                await generateVoiceAll();
-            } catch (e) {
-                log('Voix : échec partiel (la vidéo reste jouable).', 'error');
-            }
-            refreshAll();
-            if (state.tl) {
-                state.tl.seek(0);
-                showSlot(0, { force: true });
-                state.tl.play();
-                syncTransport();
-            }
+            cancelCountdown();
+            destroyFilm(true);
+            log('Plan vidéo (IA)…');
+            const film = await M.FilmPlan.generate(subject, {});
+            log('Préparation des médias (images, voix, icônes)…');
+            await M.FilmAssets.prepare(film, { log: log });
+            log('Construction du film…');
+            const player = M.FilmPlayer.create(film, {});
+            state.film = player;
+            state.filmSceneIndex = -1;
+            wireFilm(player);
+            const close = document.getElementById('mo-film-close');
+            if (close) close.hidden = false;
+            const label = document.getElementById('mo-stage-label');
+            if (label) label.textContent = 'Film · ' + (film.titre || '');
+            const dims = document.getElementById('mo-stage-dims');
+            if (dims) dims.textContent = '1080×1920 · ' + film.scenes.length + ' scène(s)';
             done('Vidéo prête : lecture automatique.', 'ok');
-            track('motion_video_generated', {
-                scenes: plan.scenes.length,
-                images_ok: ok,
-                images_fail: fail
+            track('motion_film_generated', {
+                scenes: film.scenes.length,
+                title: film.titre || ''
             });
+            player.play();
+            syncTransport();
             return true;
         } catch (e) {
             done(null);
             setError(e);
             return false;
         }
+    }
+
+    /* Câblage du lecteur film sur l'UI (transport + barre de scène). */
+    function wireFilm(player) {
+        const tl = player.tl;
+        tl.on('tick', () => {
+            syncTransport();
+            const idx = tl.sceneAt(tl.time);
+            if (idx >= 0 && idx !== state.filmSceneIndex) {
+                state.filmSceneIndex = idx;
+                const sc = player.film.scenes[idx];
+                const label = document.getElementById('mo-stage-label');
+                if (label && sc) {
+                    label.textContent = 'Scène ' + (idx + 1) + ' · ' +
+                        (sc.titre || sc.layout || '');
+                }
+            }
+        });
+        tl.on('state', () => syncTransport());
+        tl.on('end', () => syncTransport());
     }
 
     function wireGenerateVideo() {
@@ -1241,6 +1308,7 @@
         wireCreation();
         wireTheater();
         wireGenerateVideo();
+        wireFilmClose();
         const ideaEl = document.getElementById('mo-idea');
         if (ideaEl) ideaEl.addEventListener('input', renderStepper);
         document.addEventListener('motion_export_done', () => {
@@ -1264,7 +1332,8 @@
         mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
         saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
         renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track,
-        generateVideo, wireGenerateVideo, applyVoicePick
+        generateVideo, wireGenerateVideo, applyVoicePick,
+        activeTl, destroyFilm, wireFilm
     };
 
     if (document.readyState === 'loading') {

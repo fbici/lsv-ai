@@ -641,6 +641,206 @@ a:focus-visible,
 .mo-stage-label { font-weight: 600; color: var(--mo-ink); }
 .mo-stage-tools { display: inline-flex; align-items: center; gap: 0.5rem; }
 
+/* ── Film : moteur de génération vidéo (v3.32) ────────────────────────────
+   Cadre 1080×1920 mis à l'échelle par JS (transform), couches empilées
+   animées exclusivement en GSAP. En mode film, le storyboard SVG et le
+   bandeau de sous-titres du plan sont masqués (l'image « bizarre » disparaît).
+   Palette stricte : aucune couleur hors Obsidienne & Or. */
+.mo-film {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1080px;
+    height: 1920px;
+    transform: translate(-50%, -50%);
+    transform-origin: center center;
+    z-index: 2;
+    overflow: hidden;
+    background: var(--mo-bg);
+    pointer-events: none;
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+.mo-film-on .mo-scene-slot,
+.mo-film-on .mo-sub-overlay { display: none !important; }
+
+.mo-film-layer {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    visibility: hidden;
+    overflow: hidden;
+    will-change: transform, opacity;
+}
+.mo-film-bg { position: absolute; inset: 0; background: #0a0a10; }
+.mo-film-bgimg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    will-change: transform;
+}
+.mo-film-glow {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 26%,
+        rgba(212, 175, 55, 0.20), rgba(212, 175, 55, 0.05) 44%, transparent 66%);
+}
+.mo-film-content {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 34px;
+    padding: 150px 90px;
+    text-align: center;
+}
+.mo-film-content .mkicker {
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
+    color: var(--mo-gold);
+}
+.mo-film-content .mtitle {
+    margin: 0;
+    font-family: 'Playfair Display', Georgia, serif;
+    font-weight: 700;
+    font-size: 96px;
+    line-height: 1.08;
+    color: var(--mo-ink);
+}
+.mo-film-content .mtitle .mw {
+    display: inline-block;
+    margin-right: 0.26em;
+    will-change: transform, opacity;
+}
+.mo-film-content .msub {
+    font-size: 42px;
+    line-height: 1.4;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.78);
+    max-width: 900px;
+}
+.mnum-wrap {
+    position: relative;
+    width: 560px;
+    height: 560px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.mnum {
+    font-size: 250px;
+    font-weight: 800;
+    color: var(--mo-gold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    text-shadow: 0 0 60px rgba(212, 175, 55, 0.35);
+}
+.mring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.mring-track { fill: none; stroke: var(--mo-border); stroke-width: 3; }
+.mring-fill { fill: none; stroke: var(--mo-gold); stroke-width: 4; stroke-linecap: round; }
+.mnum-label {
+    font-size: 58px;
+    font-weight: 700;
+    color: var(--mo-ink);
+    line-height: 1.2;
+}
+.mo-film-content .mquote {
+    margin: 0;
+    font-family: 'Playfair Display', Georgia, serif;
+    font-weight: 600;
+    font-size: 76px;
+    line-height: 1.28;
+    color: var(--mo-gold-light);
+    max-width: 880px;
+}
+.mo-film-content .mquote .mw { display: inline-block; margin-right: 0.24em; }
+.mauteur { font-size: 34px; font-weight: 600; letter-spacing: 0.16em; color: var(--mo-gold); }
+.mlist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    width: 100%;
+    max-width: 880px;
+}
+.mitem {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    padding: 28px 34px;
+    background: rgba(20, 20, 20, 0.88);
+    border: 1px solid var(--mo-border);
+    border-radius: 18px;
+    font-size: 44px;
+    font-weight: 600;
+    text-align: left;
+    color: var(--mo-ink);
+}
+.midx { color: var(--mo-gold); font-weight: 800; font-size: 40px; min-width: 56px; }
+.mvs { display: flex; align-items: stretch; justify-content: center; gap: 30px; width: 100%; max-width: 940px; }
+.mvs-side {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 46px 28px;
+    background: rgba(20, 20, 20, 0.9);
+    border: 1px solid var(--mo-border);
+    border-radius: 22px;
+    font-size: 50px;
+    font-weight: 700;
+    color: var(--mo-ink);
+}
+.mvs-vs { align-self: center; font-size: 62px; font-weight: 800; color: var(--mo-gold); }
+.micon { width: 340px; height: 340px; object-fit: contain; }
+.micon-hero { width: 180px; height: 180px; opacity: 0.9; }
+.mo-film-subs {
+    position: absolute;
+    left: 50%;
+    bottom: 150px;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.3em;
+    max-width: 86%;
+    font-size: 46px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #ffffff;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.8);
+}
+.mo-film-subs .cw { opacity: 0.28; will-change: opacity; }
+.mo-film-hud { position: absolute; left: 0; right: 0; bottom: 0; }
+.mo-film-hud .mbar {
+    height: 8px;
+    background: var(--mo-gold-grad);
+    transform: scaleX(0);
+    transform-origin: left center;
+    box-shadow: 0 0 18px rgba(212, 175, 55, 0.55);
+}
+.mhud-num {
+    position: absolute;
+    top: 46px;
+    right: 58px;
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    color: rgba(255, 255, 255, 0.55);
+}
+@media (prefers-reduced-motion: reduce) {
+    .mo-film-content .mtitle .mw,
+    .mo-film-subs .cw { will-change: auto; }
+}
+
+
 /* ── Transport de lecture ─────────────────────────────────────────────── */
 .mo-transport {
     display: flex;

@@ -241,24 +241,32 @@
                         this._syncAudio(plan, audioTracks, t, segStartOf);
                     } catch (e) { /* audio non prêt : on continue */ }
 
-                    /* Cadre : rasterise le SVG vivant de la scène active, puis
-                       les sous-titres incrustés (dessinés dans le canvas). */
-                    const idx = (typeof tl.sceneAt === 'function')
-                        ? tl.sceneAt(t)
-                        : M.SVGToCanvas.sceneIndexAt(segments, t);
-                    const slots = stage.slots() || [];
-                    const slot = slots[idx];
-                    if (slot) {
+                    /* Cadre : le stage « film » se dessine lui-même (rendu
+                       canvas synchrone du moteur vidéo v3.32) ; sinon on
+                       rasterise le SVG vivant de la scène active, puis les
+                       sous-titres incrustés (dessinés dans le canvas). */
+                    if (typeof stage.drawFrame === 'function') {
                         try {
-                            await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
+                            await stage.drawFrame(ctx, t, res);
                         } catch (e) { /* frame non dessinée : on continue */ }
-                    }
-                    if (plan.subtitles && plan.subtitles.enabled !== false &&
-                        plan.subtitles.burnIn !== false) {
-                        const scene = plan.scenes[idx];
-                        const local = t - segStartOf(scene ? scene.id : null);
-                        const cue = M.SVGToCanvas.cueAt(scene, local);
-                        if (cue) this._drawCue(ctx, cue, res, plan.subtitles);
+                    } else {
+                        const idx = (typeof tl.sceneAt === 'function')
+                            ? tl.sceneAt(t)
+                            : M.SVGToCanvas.sceneIndexAt(segments, t);
+                        const slots = stage.slots() || [];
+                        const slot = slots[idx];
+                        if (slot) {
+                            try {
+                                await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
+                            } catch (e) { /* frame non dessinée : on continue */ }
+                        }
+                        if (plan.subtitles && plan.subtitles.enabled !== false &&
+                            plan.subtitles.burnIn !== false) {
+                            const scene = plan.scenes[idx];
+                            const local = t - segStartOf(scene ? scene.id : null);
+                            const cue = M.SVGToCanvas.cueAt(scene, local);
+                            if (cue) this._drawCue(ctx, cue, res, plan.subtitles);
+                        }
                     }
 
                     if (onProgress) {

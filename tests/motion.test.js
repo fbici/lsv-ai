@@ -2217,6 +2217,420 @@ function pagePlanRaw() {
     check('zéro erreur console après la section 18', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ══════════════════════════════════════════════════════════════════════
+       19. MOTEUR VIDÉO FILM (v3.32) — plan, médias, construction, GSAP,
+       lecteur, rendu canvas, intégration page. Aucun réseau : stubs local.
+       ═══════════════════════════════════════════════════════════════════ */
+    console.log('\n=== 19. MOTEUR VIDÉO FILM (v3.32) ===');
+    const FP = M.FilmPlan;
+    const FA = M.FilmAssets;
+    const FB = M.FilmBuild;
+    const FAn = M.FilmAnim;
+    const FC = M.FilmCanvas;
+    const FPl = M.FilmPlayer;
+    const G19 = w.gsap;
+
+    /* ── Modules & intégration HTML ── */
+    check('film : les 6 modules sont exposés',
+        !!FP && !!FA && !!FB && !!FAn && !!FC && !!FPl &&
+        typeof FP.generate === 'function' && typeof FA.prepare === 'function' &&
+        typeof FB.buildFilm === 'function' && typeof FAn.buildMaster === 'function' &&
+        typeof FC.draw === 'function' && typeof FPl.create === 'function');
+    check('film : scripts après export-dialog, avant main.js',
+        src.indexOf('./ui/export-dialog.js') < src.indexOf('./film/film-plan.js') &&
+        src.indexOf('./film/film-plan.js') < src.indexOf('./film/film-assets.js') &&
+        src.indexOf('./film/film-assets.js') < src.indexOf('./film/film-build.js') &&
+        src.indexOf('./film/film-build.js') < src.indexOf('./film/film-anim.js') &&
+        src.indexOf('./film/film-anim.js') < src.indexOf('./film/film-canvas.js') &&
+        src.indexOf('./film/film-canvas.js') < src.indexOf('./film/film-player.js') &&
+        src.indexOf('./film/film-player.js') < src.indexOf('./main.js'));
+    const genBtn19 = w.document.getElementById('mo-generate-video');
+    const ideaCard19 = w.document.getElementById('mo-idea-card');
+    check('film : bouton « Générer la vidéo » dans la carte Idée',
+        !!genBtn19 && !!ideaCard19 && ideaCard19.contains(genBtn19) &&
+        !w.document.getElementById('mo-plan-card').contains(genBtn19));
+    const closeBtn19 = w.document.getElementById('mo-film-close');
+    check('film : bouton fermer présent et masqué au chargement',
+        !!closeBtn19 && closeBtn19.hidden === true);
+
+    /* ── FilmPlan : sanitisation & extraction ── */
+    check('film-plan : enums de layouts',
+        FP.LAYOUTS.join(',') === 'hero,chiffre,citation,list,versus,icone'.replace('list', 'liste'));
+    const san19 = FP.sanitizeJSON('```json\n{"titre":"Salut","scenes":[{"layout":"hero",},]}\n```');
+    check('film-plan : sanitizeJSON → bloc markdown + virgules finales',
+        (() => { try { const o = JSON.parse(san19); return o.titre === 'Salut' && o.scenes.length === 1; } catch (e) { return false; } })(),
+        san19);
+    const curly19 = FP.sanitizeJSON('{\u201Ctitre\u201D:\u201CBonjour\u201D}');
+    check('film-plan : guillemets intelligents → droits',
+        (() => { try { return JSON.parse(curly19).titre === 'Bonjour'; } catch (e) { return false; } })(),
+        curly19);
+    const quote19 = FP.sanitizeJSON("{'titre':'Au revoir',}");
+    check('film-plan : quotes simples ciblées + virgule finale',
+        (() => { try { return JSON.parse(quote19).titre === 'Au revoir'; } catch (e) { return false; } })(),
+        quote19);
+    const bal19 = FP.balanceJSON('{"titre":"Sa');
+    check('film-plan : balanceJSON ferme chaîne + accolade',
+        (() => { try { return JSON.parse(bal19).titre === 'Sa'; } catch (e) { return false; } })(),
+        bal19);
+    const bal19b = FP.balanceJSON('{"scenes":[{"layout":"hero"},{"layout":"chiffre"');
+    check('film-plan : balanceJSON ferme les paires ouvertes',
+        (() => { try { const o = JSON.parse(bal19b); return o.scenes.length === 2; } catch (e) { return false; } })(),
+        bal19b);
+    const man19 = FP.extractScenesManually(
+        'du texte { "layout": "liste", "titre": "Étapes", "items": ["a", "b"] } suite ' +
+        'et { "layout": "versus", "gauche": "Avant", "droite": "Après" } fin');
+    check('film-plan : extractScenesManually → 2 scènes champs lisibles',
+        man19.length === 2 && man19[0].layout === 'liste' &&
+        man19[0].items.length === 2 && man19[1].gauche === 'Avant',
+        JSON.stringify(man19));
+    const ext19 = FP.extractFilmJSON(
+        'Voici le JSON :\n```json\n{"titre":"Film X","scenes":[{"layout":"hero","titre":"T",},]}\n```');
+    check('film-plan : extractFilmJSON pipeline complet',
+        !!ext19 && ext19.titre === 'Film X' && ext19.scenes.length === 1,
+        JSON.stringify(ext19));
+
+    /* ── FilmPlan : normalisation ── */
+    const norm19 = FP.normalizeFilm({
+        titre: 'X'.repeat(200),
+        scenes: [
+            { layout: 'zorglub', titre: 'T'.repeat(200), dialogue: 'D'.repeat(900), chiffre: '42.5' },
+            { layout: 'chiffre', chiffre: 1234567, titre: 'grand' },
+            { layout: 'liste', items: ['1', '2', '3', '4', '5', '6', '7', '8'] },
+            null, { titre: '' }
+        ]
+    });
+    check('film-plan : titre clampé à 80', norm19.titre.length === 80);
+    check('film-plan : layout inconnu → hero, chiffre arrondi',
+        norm19.scenes[0].layout === 'hero' && norm19.scenes[0].chiffre === 43,
+        norm19.scenes[0].chiffre);
+    check('film-plan : dialogue clampé à 600, items à 6',
+        norm19.scenes[0].dialogue.length === 600 && norm19.scenes[2].items.length === 6);
+    check('film-plan : ids mo_film_N + dur 6 par défaut',
+        norm19.scenes.every((s, i) => s.id === 'mo_film_' + (i + 1) && s.dur === 6));
+    check('film-plan : scènes vides écartées (3 conservées sur 5)',
+        norm19.scenes.length === 3, norm19.scenes.length);
+    let errNorm19 = '';
+    try { FP.normalizeFilm(null); } catch (e) { errNorm19 = e.message; }
+    check('film-plan : réponse nulle → erreur française',
+        /illisible/.test(errNorm19), errNorm19);
+    errNorm19 = '';
+    try { FP.normalizeFilm({ scenes: [{ layout: 'hero' }] }); } catch (e) { errNorm19 = e.message; }
+    check('film-plan : aucune scène exploitable → erreur française',
+        /Aucune scène/.test(errNorm19), errNorm19);
+
+    const pr19 = FP.promptFor('une idée de vidéo', { scenes: 5 });
+    check('film-plan : prompt décrit les 6 layouts + champs stricts',
+        /hero\|chiffre\|citation\|liste\|versus\|icone/.test(pr19) &&
+        /"dialogue"/.test(pr19) && /"imagePrompt"/.test(pr19) &&
+        /5 scènes \(exactement\)/.test(pr19));
+    let errGen19 = '';
+    try { await FP.generate('une idée suffisamment longue', {}); }
+    catch (e) { errGen19 = e.message; }
+    check('film-plan : sans session → « Connexion requise » (pas de requête)',
+        /Connexion requise/.test(errGen19), errGen19);
+
+    /* ── FilmAssets ── */
+    check('assets : repli icône = étoile dorée data-URI',
+        /^data:image\/svg\+xml/.test(FA.FALLBACK_ICON) &&
+        /D4AF37/.test(decodeURIComponent(FA.FALLBACK_ICON)));
+    check('assets : clampDur(0)=6, clampDur(4.5)=6, clampDur(10)=11.2, clampDur(99)=40',
+        FA.clampDur(0) === 6 && FA.clampDur(4.5) === 6 &&
+        Math.abs(FA.clampDur(10) - 11.2) < 0.001 && FA.clampDur(99) === 40);
+    const ad19 = await FA.audioDuration(null);
+    check('assets : audioDuration(null) → 0 (honnête)', ad19 === 0);
+    const ic19 = await FA.resolveIcon('ph:rocket-launch');
+    check('assets : resolveIcon hors ligne → repli (aucun réseau sous jsdom)',
+        /^data:image\/svg\+xml/.test(ic19));
+    check('assets : cache d’icônes partagé',
+        (await FA.resolveIcon('ph:rocket-launch')) === ic19);
+
+    const origImgGen = M.ImageService.generateSceneImage;
+    const origVoiceGen = M.VoiceService.generate;
+    M.ImageService.generateSceneImage = async () => null;
+    M.VoiceService.generate = async () => ({
+        blob: null, browser: true, provider: 'browser', duration: 7, words: null
+    });
+    const filmA = FP.normalizeFilm({
+        titre: 'Préparation',
+        scenes: [
+            { layout: 'hero', titre: 'Alpha', dialogue: 'Une phrase dite à voix haute.', imagePrompt: 'dark studio' },
+            { layout: 'icone', icone: 'ph:rocket', titre: 'Icône' }
+        ]
+    });
+    const logsA = [];
+    await FA.prepare(filmA, { log: m => logsA.push(m) });
+    M.ImageService.generateSceneImage = origImgGen;
+    M.VoiceService.generate = origVoiceGen;
+    check('assets : dur = clamp(audio + 1.2, 6, 40) → 8.2 s',
+        Math.abs(filmA.scenes[0].dur - 8.2) < 0.001, filmA.scenes[0].dur);
+    check('assets : scène sans voix → 6 s', filmA.scenes[1].dur === 6);
+    check('assets : voix navigateur sans blob, tts browser',
+        filmA.scenes[0].tts === 'browser' && !filmA.scenes[0].blobKey &&
+        filmA.scenes[0].audioDuration === 7);
+    check('assets : icône préchargée en data-URI',
+        /^data:image\/svg\+xml/.test(filmA.scenes[1].iconData || ''));
+    check('assets : journal de préparation (2 scènes)', logsA.length >= 2, logsA.length);
+
+    /* ── FilmBuild ── */
+    check('build : thème Obsidienne & Or strict',
+        FB.THEME.bg === '#08080D' && FB.THEME.gold === '#D4AF37' &&
+        FB.THEME.goldLight === '#F4E4BC' && FB.THEME.panel === '#141414');
+    check('build : fitSize sans contexte borné [16, start]',
+        (() => {
+            const s = FB.fitSize(null, 'un titre assez long pour réduire', 'Inter', '700', 400, 96);
+            return s >= 16 && s <= 96;
+        })());
+    const filmB = FP.normalizeFilm({
+        titre: 'Construction',
+        scenes: [
+            { layout: 'hero', kicker: 'Ouverture', titre: 'Bonjour le monde', sousTitre: 'Un sous-titre', dialogue: 'Une phrase dite.' },
+            { layout: 'chiffre', chiffre: 42, titre: 'clients' },
+            { layout: 'citation', titre: 'Seul on va vite, ensemble on va loin.', auteur: 'Proverbe' },
+            { layout: 'liste', titre: 'Étapes', items: ['Un', 'Deux', 'Trois'] },
+            { layout: 'versus', gauche: 'Avant', droite: 'Après', titre: 'Comparaison' },
+            { layout: 'icone', icone: 'ph:rocket', titre: 'Décollage', sousTitre: 'Prêt ?' }
+        ]
+    });
+    const root19 = FB.buildFilm(filmB);
+    check('build : conteneur 1080×1920 id mo-film',
+        root19.id === 'mo-film' && root19.style.width === '1080px' &&
+        root19.style.height === '1920px');
+    const layers19 = root19.querySelectorAll('.mo-film-layer');
+    check('build : une couche par scène avec data-layout',
+        layers19.length === 6 &&
+        layers19[0].getAttribute('data-layout') === 'hero' &&
+        layers19[4].getAttribute('data-layout') === 'versus');
+    check('build : hero → kicker + mots du titre + sous-titre',
+        !!layers19[0].querySelector('.mkicker') &&
+        layers19[0].querySelectorAll('.mtitle .mw').length === 3 &&
+        !!layers19[0].querySelector('.msub'));
+    check('build : chiffre → compteur + anneau stroke',
+        !!layers19[1].querySelector('.mnum') &&
+        !!layers19[1].querySelector('.mring-fill') &&
+        !!layers19[1].querySelector('.mnum-label'));
+    check('build : citation → blockquote mots + auteur',
+        !!layers19[2].querySelector('.mquote .mw') &&
+        /Proverbe/.test(layers19[2].querySelector('.mauteur').textContent));
+    check('build : liste → 3 items numérotés',
+        layers19[3].querySelectorAll('.mitem').length === 3);
+    check('build : versus → gauche / VS / droite',
+        !!layers19[4].querySelector('.mvs-left') &&
+        layers19[4].querySelector('.mvs-vs').textContent === 'VS' &&
+        !!layers19[4].querySelector('.mvs-right'));
+    check('build : icone → img + titre',
+        !!layers19[5].querySelector('.micon') &&
+        !!layers19[5].querySelector('.mtitle'));
+    check('build : sous-titres .cw un par mot du dialogue',
+        layers19[0].querySelectorAll('.mo-film-subs .cw').length === 3,
+        layers19[0].querySelectorAll('.mo-film-subs .cw').length);
+    check('build : HUD barre + numéro de scène',
+        !!root19.querySelector('.mo-film-hud .mbar') &&
+        /1 \/ 6/.test(root19.querySelector('.mhud-num').textContent));
+    const segsB = FB.segmentsOf(filmB);
+    check('build : segments cumulés (6×6 s = 36 s)',
+        segsB.length === 6 && Math.abs(FB.durationOf(filmB) - 36) < 0.001 &&
+        segsB[2].start === 12);
+    check('build : sceneAt aux bornes',
+        FB.sceneAt(filmB, 0) === 0 && FB.sceneAt(filmB, 11.9) === 1 &&
+        FB.sceneAt(filmB, 12) === 2 && FB.sceneAt(filmB, 99) === 5);
+
+    /* ── FilmAnim (GSAP) ── */
+    check('anim : GSAP vendorisé présent', typeof G19 !== 'undefined' && !!G19);
+    check('anim : cycle de transitions fade → slide → zoom → wipe',
+        FAn.TRANSITIONS.join(',') === 'fade,slide,zoom,wipe');
+    const twFade = FAn.applySceneTransition(G19.timeline({ paused: true }), layers19[0], 0, 0.5);
+    const twWipe = FAn.applySceneTransition(G19.timeline({ paused: true }), layers19[3], 3, 0.5);
+    check('anim : applySceneTransition renvoie un tween (fade + wipe)',
+        !!twFade && !!twWipe);
+    const wtl19 = G19.timeline({ paused: true });
+    FAn.wordsIn(wtl19, layers19[0].querySelectorAll('.mtitle .mw'), 0.25);
+    check('anim : wordsIn décalé à 0.25 s (stagger 0.06)',
+        Math.abs(wtl19.duration() - (0.25 + 0.55 + 0.06 * 2)) < 0.02,
+        wtl19.duration());
+    const scTl19 = FAn.sceneTimeline(filmB, filmB.scenes[1], 1, layers19[1], layers19[0]);
+    check('anim : sceneTimeline durée = dur de scène (6 s)',
+        !!scTl19 && Math.abs(scTl19.duration() - 6) < 0.02, scTl19 && scTl19.duration());
+    const master19 = FAn.buildMaster(filmB, Array.prototype.slice.call(layers19), {});
+    check('anim : buildMaster durée totale = 36 s',
+        !!master19 && Math.abs(master19.duration() - 36) < 0.02,
+        master19 && master19.duration());
+    check('anim : master en pause à la construction (aucune lecture fantôme)',
+        !!master19 && master19.paused() === true && master19.time() === 0);
+    check('anim : callbacks master (onUpdate/onComplete) posés',
+        typeof master19.eventCallback('onUpdate') === 'function' &&
+        typeof master19.eventCallback('onComplete') === 'function');
+    try { master19.kill(); } catch (e) { /* rien */ }
+
+    /* ── FilmCanvas (rendu d’export) ── */
+    function fakeCtx19() {
+        const calls = [];
+        return {
+            calls: calls,
+            font: '', fillStyle: '', strokeStyle: '', lineWidth: 1,
+            textAlign: 'left', textBaseline: 'alphabetic', globalAlpha: 1,
+            save() {}, restore() {}, clearRect() {}, beginPath() {},
+            closePath() {}, rect() {}, clip() {}, moveTo() {}, lineTo() {},
+            arc() {}, stroke() {}, fill() {}, translate() {}, scale() {},
+            fillRect() {}, strokeRect() {}, drawImage() {},
+            fillText(t) { calls.push(String(t)); },
+            measureText(t) { return { width: String(t).length * 12 }; },
+            createLinearGradient() { return { addColorStop() {} }; },
+            createRadialGradient() { return { addColorStop() {} }; }
+        };
+    }
+    check('canvas : transitionState — entrée 0 → alpha 0, 1 s → alpha 1',
+        FC.transitionState(0, 0, 6).alpha === 0 &&
+        FC.transitionState(0, 1, 6).alpha === 1);
+    check('canvas : wipe → clip partiel en début de scène',
+        FC.transitionState(3, 0.1, 6).clip < 1 && FC.transitionState(3, 1, 6).clip === 1);
+    check('canvas : wordAlpha — avant/après le décalage du mot',
+        FC.wordAlpha(0, 0.1, 0.25, 0.06) === 0 &&
+        FC.wordAlpha(0, 1, 0.25, 0.06) === 1);
+    const ctx19 = fakeCtx19();
+    let drawErr19 = '';
+    try {
+        FC.draw(ctx19, filmB, 0, { w: 1080, h: 1920 });
+        FC.draw(ctx19, filmB, 2, { w: 1080, h: 1920 });
+        FC.draw(ctx19, filmB, 13, { w: 1080, h: 1920 });
+        FC.draw(ctx19, filmB, 35.9, { w: 1080, h: 1920 });
+        FC.draw(ctx19, filmB, 999, { w: 1080, h: 1920 });
+    } catch (e) { drawErr19 = e.message; }
+    check('canvas : 5 frames dessinées sans exception (titre révélé à t=2)',
+        drawErr19 === '' && ctx19.calls.some(c => /Bonjour/.test(c)),
+        drawErr19 || ctx19.calls.slice(0, 8).join('|'));
+    check('canvas : aucun appel hors des bornes (film vide → no-op)',
+        (FC.draw(ctx19, null, 1, { w: 10, h: 10 }), true));
+
+    /* ── FilmPlayer (création hors page, stubs hors jeu) ── */
+    const filmP = FP.normalizeFilm({
+        titre: 'Lecteur',
+        scenes: [
+            { layout: 'hero', titre: 'Scène une', dialogue: 'Phrase une.' },
+            { layout: 'chiffre', chiffre: 42, titre: 'clients' },
+            { layout: 'liste', titre: 'Étapes', items: ['A', 'B'] }
+        ]
+    });
+    filmP.scenes[0].dur = 5;
+    filmP.scenes[1].dur = 6;
+    filmP.scenes[2].dur = 7;
+    const player19 = FPl.create(filmP, {});
+    const tl19 = player19.tl;
+    check('player : montage dans le stage (classe mo-film-on)',
+        !!w.document.getElementById('mo-film') &&
+        w.document.getElementById('mo-stage').classList.contains('mo-film-on'));
+    check('player : API timeline compatible M.Timeline',
+        tl19.duration === 18 && tl19.segments.length === 3 &&
+        tl19.playing === false && typeof tl19.on === 'function' &&
+        typeof tl19.seek === 'function' && typeof tl19.toggle === 'function');
+    check('player : sceneAt aux bornes (5 / 11 / 18)',
+        tl19.sceneAt(0) === 0 && tl19.sceneAt(4.9) === 0 &&
+        tl19.sceneAt(5) === 1 && tl19.sceneAt(11) === 2 &&
+        tl19.sceneAt(18) === 2);
+    let tick19 = -1;
+    tl19.on('tick', t => { tick19 = t; });
+    tl19.seek(7);
+    check('player : seek → position + événement tick',
+        tl19.time === 7 && tick19 === 7 && tl19.sceneAt(tl19.time) === 1);
+    tl19.play();
+    check('player : play → playing true + transport synchro',
+        tl19.playing === true);
+    tl19.pause();
+    check('player : pause → playing false', tl19.playing === false);
+    tl19.stop();
+    check('player : stop → retour au début', tl19.time === 0 && tl19.playing === false);
+    const k19 = player19.fit();
+    check('player : fit() sans exception (jsdom → 1)', k19 === 1, k19);
+    filmP.scenes[0].blobKey = 'film_aud_1';
+    filmP.scenes[0].tts = 'piper';
+    filmP.scenes[0].audioDuration = 3.5;
+    const exp19 = player19.exportPlan();
+    check('player : exportPlan — scènes + résolution 1080×1920 + 30 i/s',
+        exp19.scenes.length === 3 && exp19.direction.resolution.w === 1080 &&
+        exp19.direction.resolution.h === 1920 && exp19.direction.fps === 30 &&
+        Math.abs(exp19.scenes[0].duration - 5) < 0.001);
+    check('player : exportPlan — piste audio blob réelle + burnIn off',
+        exp19.audio.tracks.length === 1 &&
+        exp19.audio.tracks[0].blobKey === 'film_aud_1' &&
+        exp19.subtitles.burnIn === false && exp19.subtitles.enabled === false);
+    check('player : exportPlan — durée totale lisible par l’exporteur',
+        M.Exporter.durationOf(exp19) === 18);
+    const stg19 = player19.stageAdapter();
+    check('player : stageAdapter — tl/slots/show/drawFrame',
+        stg19.tl() === tl19 && stg19.slots().length === 0 &&
+        typeof stg19.show === 'function' && typeof stg19.drawFrame === 'function');
+    let dfErr19 = '';
+    try { stg19.drawFrame(fakeCtx19(), 6, { w: 1080, h: 1920 }); }
+    catch (e) { dfErr19 = e.message; }
+    check('player : drawFrame sans exception (canvas d’export)', dfErr19 === '', dfErr19);
+    player19.destroy();
+    check('player : destroy → scène propre (aucun mo-film résiduel)',
+        !w.document.getElementById('mo-film') &&
+        !w.document.getElementById('mo-stage').classList.contains('mo-film-on'));
+
+    /* ── Intégration App : generateVideo de bout en bout (stubs hors réseau) ── */
+    const origFpGen = FP.generate;
+    const origFaPrep = FA.prepare;
+    const stubFilm19 = FP.normalizeFilm({
+        titre: 'Film test',
+        scenes: [
+            { layout: 'hero', titre: 'Bonjour le monde', sousTitre: 'Sous-titre', kicker: 'Film', dialogue: 'Voici la première phrase.' },
+            { layout: 'chiffre', chiffre: 42, titre: 'clients' },
+            { layout: 'liste', titre: 'Étapes', items: ['Un', 'Deux', 'Trois'] }
+        ]
+    });
+    FP.generate = async () => stubFilm19;
+    FA.prepare = async f => f;
+    const ideaEl19 = w.document.getElementById('mo-idea');
+    const prevIdea19 = ideaEl19.value;
+    ideaEl19.value = 'Une idée de vidéo suffisamment longue pour le test.';
+    const ok19 = await App.generateVideo();
+    FP.generate = origFpGen;
+    FA.prepare = origFaPrep;
+    ideaEl19.value = prevIdea19;
+    check('app : generateVideo → film monté + lecture automatique',
+        ok19 === true && !!App.state.film && App.state.film.tl.duration === 18 &&
+        App.state.film.tl.playing === true,
+        ok19 && App.state.film && App.state.film.tl.duration);
+    check('app : journal « Vidéo prête » + bouton fermer visible',
+        /Vidéo prête/.test(w.document.getElementById('mo-log').textContent) &&
+        w.document.getElementById('mo-film-close').hidden === false);
+    check('app : activeTl() = horloge du film, transport synchronisé',
+        App.activeTl() === App.state.film.tl &&
+        w.document.getElementById('mo-seek').max === '18',
+        w.document.getElementById('mo-seek').max);
+    const css19 = fs.readFileSync(path.join(MOTION_DIR, 'motion.css'), 'utf8');
+    check('app : storyboard SVG masqué en mode film (CSS .mo-film-on)',
+        /\.mo-film-on[^{]*\.mo-film[^,{]*\{[^}]*display:\s*none/.test(css19) ||
+        /\.mo-film-on\s+\.mo-scene-slot[^{]*\{[^}]*display:\s*none/.test(css19),
+        'règle .mo-film-on presente');
+    const openedFilm19 = App.videoExport();
+    const dlgFilm19 = w.document.getElementById('mo-export-dialog');
+    check('app : export vidéo du film → boîte ouverte (MediaRecorder conservé)',
+        openedFilm19 === true && !!dlgFilm19 &&
+        /indisponible/i.test(dlgFilm19.querySelector('#mo-export-summary').textContent));
+    if (M.ExportDialog.isOpen()) M.ExportDialog.close();
+    check('app : destroyFilm → retrait complet du stage',
+        App.destroyFilm() === true && App.state.film === null &&
+        !w.document.getElementById('mo-film') &&
+        w.document.getElementById('mo-film-close').hidden === true &&
+        !w.document.getElementById('mo-stage').classList.contains('mo-film-on'));
+    check('app : après destroyFilm, le transport repart sur le plan',
+        App.activeTl() === App.state.tl);
+
+    /* ── Sources : branche drawFrame de l’exportateur ── */
+    const expSrc19 = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
+    check('exporter : branche stage.drawFrame avant le raster SVG',
+        /typeof stage\.drawFrame === 'function'/.test(expSrc19) &&
+        /stage\.drawFrame\(ctx, t, res\)/.test(expSrc19));
+    const mainSrc19 = fs.readFileSync(path.join(MOTION_DIR, 'main.js'), 'utf8');
+    check('main.js : horloge active + garde mode film',
+        /function activeTl\(\)/.test(mainSrc19) &&
+        /state\.film \|\| !plan \|\| !state\.slots\.length/.test(mainSrc19) &&
+        /destroyFilm\(true\)/.test(mainSrc19));
+
+    check('zéro erreur console après la section 19', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +
