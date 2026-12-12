@@ -2930,6 +2930,52 @@ carte Personnages retirée, démo neutre).
 
 ---
 
+### 2.53 LSV Motion Studio — v3.31.0 : voix navigateur, export robuste, sans démo, topbar en menu
+
+Retours utilisateur : l'export vidéo « ne sort pas » (échecs silencieux), le
+plan de démonstration doit disparaître complètement, la voix doit basculer
+automatiquement sur la voix du navigateur quand la connexion au modèle échoue,
+et l'en-tête doit suivre la maquette (Exporter → plein écran → bascule, actions
+en menu déroulant).
+
+- **Repli voix automatique** (`motion/audio/voice-service.js`) : fournisseur
+  `browser` (Web Speech API) — si Piper échoue (réseau / module absent),
+  `generate()` bascule **sans erreur** sur la voix du navigateur :
+  `{blob: null, provider: 'browser', duration: ESTIMÉE ≈15 car./s bornée à
+  0,6–120 s, fallback: <cause>}` ; nouveaux `speak()`, `stopSpeak()`,
+  `trackText()`, `estimateBrowserDuration()` — la durée n'est **jamais**
+  présentée comme mesurée.
+- **Pistes en voix navigateur** (`narrator.js`, `dialogue.js`) : `tts:'browser'`,
+  `blobKey:null`, ancien blob purgé ; aperçu via `preview-player.js` (synthèse
+  une fois par fenêtre de piste, coupée hors fenêtre et à l'arrêt) ; bouton
+  Écouter → `VS.speak()` ; journal « durée estimée » ; à l'**export**, message
+  honnête : ces pistes sont *silencieuses dans le fichier* (aucun audio
+  exportable depuis la Web Speech API).
+- **Export robuste** : `recorder.start(250)` protégé (try/catch + nettoyage +
+  `_running = false`), boucle `tick` rattrapée (erreur → arrêt propre au lieu
+  d'un export fantôme), `videoExport()` **refuse visiblement** quand un export
+  tourne (plus de clic muet), appel `Exporter.export` encapsulé dans
+  `export-dialog.js` (message + bouton réarmé).
+- **Démo supprimée** : `DEMO_RAW`, `loadDemo`, `#mo-demo` et le hint associé
+  retirés — le stage reste vide jusqu'à une **génération IA** ou un **import
+  JSON** ; les tests chargent un plan de test 3 scènes via
+  `App.setPlan(App.applyVoicePick(normalize(...)))`.
+- **Topbar (maquette)** : ordre « Exporter la vidéo » → plein écran → bascule ;
+  groupe de droite sans retour à la ligne ; actions secondaires en **menu en
+  surimpression** (`position:absolute`, aligné à droite sous l'en-tête,
+  refermé au clic extérieur, état mémorisé) ; `#mo-export-video` en largeur
+  auto (fini le `width:100%` hérité).
+- **Tests** : `tests/motion.test.js` **476 → 505** (+29) — absence totale de
+  démo (page + sources), ordre topbar / menu surimpression / clic extérieur,
+  repli browser (Piper en panne → voix navigateur, `speak`, `trackText`,
+  narrateur `tts:'browser'` sans blob, échec propagé sans Web Speech),
+  robustesse export (sources protégées + refus visible si déjà en cours).
+
+**Vérifié** : `npm test` **1951/1951** (7 suites : 78 + 476 + 321 + 199 +
+218 + 154 + **505**) · encodage conforme · aucun secret côté client.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3317,7 +3363,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 1922 assertions, 7 suites
+npm test                      # 1951 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3393,7 +3439,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 1922 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 1951 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression
@@ -3638,17 +3684,23 @@ npm test        # 1922 assertions (7 suites, hors ORIG=… voir plus bas)
   ouverture au clic, fermeture par le bouton et par le clic sur le fond,
   focus restitué à la vignette, clic sur l'image (hors fond) sans fermeture.
 
-**`tests/motion.test.js`** (476 assertions) — LSV Motion Studio (`/motion/`, 7ᵉ suite)
+**`tests/motion.test.js`** (505 assertions) — LSV Motion Studio (`/motion/`, 7ᵉ suite)
 
 - schéma, directeur IA (sans réseau), moteur SVG, personnages, décors,
   composants ;
-- page Motion rendue sous jsdom : **chargement vide** (aucune démo auto),
-  clic `#mo-demo` → démo Noah / Léa (aucun Kofi / Cotonou / Bénin) ;
+- page Motion rendue sous jsdom : **chargement vide** (aucune démo, zéro trace
+  `#mo-demo` / `loadDemo` / `DEMO_RAW` dans les sources) puis plan de test
+  3 scènes chargé par `App.setPlan` (aucun Kofi / Cotonou / Bénin) ;
 - timeline & animation, édition & sauvegarde, voix/audio/sous-titres,
   export vidéo, atelier de création, rendu ;
-- interface repliable : topbar secondaire **fermée par défaut** (toggle
-  adjacent à « Exporter la vidéo »), `FOLD_DEFAULT`, carte Personnages
-  absente du HTML (modèle `plan.characters` intact) ;
+- **repli voix navigateur** : Piper en panne → `provider:'browser'` sans blob,
+  durée estimée bornée, `speak` / `stopSpeak` / `trackText`, narrateur
+  `tts:'browser'` sans cache, échec propagé honnêtement sans Web Speech ;
+- **export robuste** : démarrage enregistreur et boucle protégés, refus
+  visible quand un export tourne, appel encapsulé dans la boîte d'export ;
+- interface repliable : topbar **ordre maquette** (Exporter → plein écran →
+  bascule), actions secondaires en menu surimpression refermé au clic
+  extérieur, `FOLD_DEFAULT`, carte Personnages absente du HTML ;
 - images IA & Ken Burns (§18) : `imagePrompt` clamp 300, `<image>` de fond
   avec repli décor, presets `ken-burns-*` appliqués auto par `playScene`,
   `image-service` sans clé côté client (JWT + Gateway), bouton

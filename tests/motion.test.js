@@ -89,6 +89,93 @@ function fixtureRaw() {
     };
 }
 
+/* Plan complet 3 scènes / 2 personnages pour charger dans la PAGE (studio réel).
+   Remplace l'ancien bouton démonstration supprimé en v3.31 : les mêmes
+   contrats (narration sc0 & sc2, 2 répliques sc1) sont gardés. */
+function pagePlanRaw() {
+    return {
+        title: 'Noah lance son studio',
+        logline: 'Un jeune créateur transforme une idée en premier projet, malgré les doutes.',
+        characters: [
+            {
+                name: 'Noah',
+                description: 'Jeune créateur déterminé, 28 ans.',
+                palette: { skin: '#8d5524', hair: '#141414', primary: '#0d9488', secondary: '#0f172a' },
+                outfit: { type: 'casual', colors: { shirt: '#0d9488', pants: '#0f172a' } },
+                voiceGender: 'male'
+            },
+            {
+                name: 'Léa',
+                description: 'Amie créatrice, conseille et encourage.',
+                palette: { skin: '#c68642', hair: '#1f1235', primary: '#7c3aed', secondary: '#1e1b4b' },
+                outfit: { type: 'casual', colors: { shirt: '#a78bfa', pants: '#1e1b4b' } },
+                voiceGender: 'female'
+            }
+        ],
+        scenes: [
+            {
+                title: "L'étincelle",
+                durationHint: 6,
+                background: { decor: 'city-day', params: {} },
+                narration: 'Noah arpente les rues de la ville, plein d idées en tête.',
+                dialogue: [],
+                direction: 'Noah marche dans la ville au soleil levant.',
+                elements: [
+                    { kind: 'object', key: 'building-tall', x: 0.16, y: 0.4, scale: 0.7 },
+                    { kind: 'object', key: 'building-shop', x: 0.8, y: 0.55, scale: 0.6 },
+                    { kind: 'character', key: 'Noah', x: 0.4, y: 0.86, scale: 1 },
+                    { kind: 'object', key: 'phone', x: 0.62, y: 0.7, scale: 1 }
+                ],
+                animation: [{ element: 'Noah', kind: 'enter', at: 0.3, effect: 'fade-up' }],
+                sound: [{ kind: 'ambience', name: 'city', at: 0 }],
+                transition: { in: 'fade', out: 'slide-left' }
+            },
+            {
+                title: 'Le doute',
+                durationHint: 6,
+                background: { decor: 'market', params: {} },
+                narration: '',
+                dialogue: [
+                    { character: 'Léa', text: 'Tu es sûr de toi ? Le marché est difficile.', expression: 'reflection', gesture: 'talk' },
+                    { character: 'Noah', text: "J'y crois. Je vais commencer petit.", expression: 'determination', gesture: 'point' }
+                ],
+                direction: 'Léa et Noah se parlent devant les étals du marché.',
+                elements: [
+                    { kind: 'character', key: 'Léa', x: 0.3, y: 0.88, scale: 1 },
+                    { kind: 'character', key: 'Noah', x: 0.68, y: 0.88, scale: 1 },
+                    { kind: 'object', key: 'box', x: 0.5, y: 0.72, scale: 0.8 }
+                ],
+                animation: [
+                    { element: 'Léa', kind: 'gesture', at: 1, effect: 'talk' },
+                    { element: 'Noah', kind: 'gesture', at: 3, effect: 'talk' }
+                ],
+                sound: [{ kind: 'ambience', name: 'market', at: 0 }],
+                transition: { in: 'slide-left', out: 'fade' }
+            },
+            {
+                title: 'Le lancement',
+                durationHint: 6,
+                background: { decor: 'abstract', params: {} },
+                narration: "Le premier client signe. L'aventure commence vraiment.",
+                dialogue: [],
+                direction: 'Symbole de réussite : argent et éclats de joie.',
+                elements: [
+                    { kind: 'object', key: 'money', x: 0.5, y: 0.5, scale: 1.4 },
+                    { kind: 'shape', key: 'star', x: 0.26, y: 0.3, scale: 1 },
+                    { kind: 'shape', key: 'star', x: 0.76, y: 0.34, scale: 0.8 },
+                    { kind: 'character', key: 'Noah', x: 0.5, y: 0.9, scale: 1.1 }
+                ],
+                animation: [
+                    { element: 'money', kind: 'enter', at: 0.4, effect: 'bounce' },
+                    { element: 'star', kind: 'enter', at: 0.8, effect: 'fade-up' }
+                ],
+                sound: [{ kind: 'sfx', name: 'success', at: 0.5 }],
+                transition: { in: 'zoom', out: 'fade' }
+            }
+        ]
+    };
+}
+
 /* ── Suite ──────────────────────────────────────────────────────────────── */
 (async () => {
     /* jsdom local pour appeler les modules comme le ferait le navigateur. */
@@ -96,6 +183,14 @@ function fixtureRaw() {
     const page = await load(prepare(src));
     const w = page.dom.window;
     const M = w.LSVMotion;
+
+    /* Charge un plan de test dans le studio (remplace l'ancien bouton de
+       démonstration supprimé en v3.31 : direction + voix du formulaire). */
+    function loadPagePlan(dir) {
+        const plan = M.Director.normalize(JSON.parse(JSON.stringify(pagePlanRaw())),
+            dir || M.App.directionFromForm());
+        return M.App.setPlan(M.App.applyVoicePick(plan), 'plan de test');
+    }
 
     console.log('\n=== 1. INTÉGRATION LSV.ai ===');
     const appHtml = fs.readFileSync(path.join(PROJECT, 'index.html'), 'utf8');
@@ -429,13 +524,23 @@ function fixtureRaw() {
     check('bouton « Générer la vidéo » présent',
         !!w.document.getElementById('mo-generate-video'));
 
-    /* Charger la démonstration pour le reste de la suite. */
-    w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    /* ── Suppression complète du plan de démonstration (v3.31) ── */
+    check('page : aucun bouton de démonstration', !w.document.getElementById('mo-demo'));
+    check('main.js : aucune trace de démo (DEMO_RAW / loadDemo / mo-demo)',
+        !/DEMO_RAW|loadDemo|mo-demo/.test(
+            fs.readFileSync(path.join(MOTION_DIR, 'main.js'), 'utf8')));
+    check('index.html : aucune trace de démo',
+        !/mo-demo|démonstration/i.test(fs.readFileSync(MOTION_HTML, 'utf8')));
+    check('accueil sans plan : aide au générateur sans mention de démo',
+        !/démonstration/i.test(w.document.getElementById('mo-hint').textContent));
+
+    /* Charger un plan de test pour le reste de la suite. */
+    loadPagePlan();
     await new Promise(r => setTimeout(r, 50));
-    check('démo chargée → scène SVG présente',
+    check('plan de test chargé → scène SVG présente',
         !!w.document.querySelector('#mo-stage svg.lsv-motion-scene'));
     check('titre du plan visible', w.document.getElementById('mo-plan-title').textContent.length > 0);
-    check('démo renommée (sans Kofi/Cotonou/Bénin)',
+    check('plan de test sans Kofi/Cotonou/Bénin',
         !/Kofi|Cotonou|béninois/i.test(w.document.getElementById('mo-plan-title').textContent) &&
         /Noah/.test(w.document.getElementById('mo-plan-title').textContent));
     check('3 scènes listées', w.document.querySelectorAll('.mo-scene-item').length === 3,
@@ -459,10 +564,10 @@ function fixtureRaw() {
     check('active basculée sur scène 2',
         w.document.querySelector('.mo-scene-item.active').getAttribute('data-scene-index') === '1');
 
-    /* Bouton démonstration recharge proprement */
-    w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    /* Recharger le plan de test proprement */
+    loadPagePlan();
     await new Promise(r => setTimeout(r, 50));
-    check('recharge démonstration → scène 1 de nouveau',
+    check('recharge plan de test → scène 1 de nouveau',
         w.document.querySelector('#mo-stage .mo-scene-slot.active svg').getAttribute('data-scene') === 'mo_scn_1');
 
     check('toujours zéro erreur console sur la page', page.errors.length === 0,
@@ -823,10 +928,10 @@ function fixtureRaw() {
         w.document.getElementById('mo-log').textContent));
     St.remove(App4.state.plan.id);
 
-    /* Retour à la démo pour état propre */
-    w.document.getElementById('mo-demo').dispatchEvent(new w.Event('click', { bubbles: true }));
+    /* Retour au plan de test pour état propre */
+    loadPagePlan();
     await new Promise(r => setTimeout(r, 30));
-    check('recharge démo après édition → 3 scènes',
+    check('recharge plan de test après édition → 3 scènes',
         App4.state.plan.scenes.length === 3);
     check('annuler/rétablir réinitialisés au chargement',
         w.document.getElementById('mo-undo').disabled &&
@@ -925,6 +1030,75 @@ function fixtureRaw() {
         /panne simulée/.test(msgFail), msgFail);
     check('play() jsdom → false honnête (pas de createObjectURL)',
         VS.play(genOk.blob) === false);
+
+    /* ── Repli AUTOMATIQUE sur la voix du navigateur (v3.31) ──────────────
+       Piper en panne (jsdom : ni Worker ni module chargé) + Web Speech
+       disponible → génération réussie SANS blob, durée ESTIMÉE. */
+    VS.useProvider('piper');
+    check('repli : fournisseur piper rétabli avant le test',
+        VS.listProviders().some(p => p.name === 'piper' && p.active));
+    check('repli : fournisseur browser déclaré dans la liste',
+        VS.listProviders().some(p => p.name === 'browser'),
+        VS.listProviders().map(p => p.name).join(','));
+    w.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; };
+    w.speechSynthesis = { speak() {}, cancel() {}, speaking: false };
+    const fbTxt = 'Bonjour, ceci teste le repli automatique sur la voix du navigateur.';
+    const fb = await VS.generate({ text: fbTxt });
+    check('repli : piper en panne → voix navigateur, aucun blob',
+        fb && fb.provider === 'browser' && fb.browser === true && !fb.blob &&
+        fb.duration > 0 && typeof fb.fallback === 'string' && fb.fallback.length > 0,
+        fb && fb.provider + '/' + fb.duration);
+    check('repli : durée ESTIMÉE au texte (0,6–120 s, jamais « mesurée »)',
+        Math.abs(fb.duration - VS.estimateBrowserDuration(fbTxt)) < 1e-9 &&
+        fb.duration >= 0.6 && fb.duration <= 120, fb && fb.duration);
+    check('estimateBrowserDuration : bornes respectées',
+        VS.estimateBrowserDuration('') >= 0.6 &&
+        VS.estimateBrowserDuration('x'.repeat(4000)) === 120);
+    check('speak() : Web Speech présent → true', VS.speak('bonjour tout le monde') === true);
+    VS.stopSpeak();
+    check('stopSpeak() sans Web Speech → aucune exception', (() => {
+        delete w.speechSynthesis;
+        delete w.SpeechSynthesisUtterance;
+        VS.stopSpeak();
+        return true;
+    })());
+    check('speak() : Web Speech absent → false (jsdom honnête)',
+        VS.speak('bonjour tout le monde') === false);
+
+    /* trackText : texte d'une piste relu dans le plan. */
+    const narrT = { kind: 'narration', sceneId: planOk.scenes[0].id };
+    check('trackText : narration de la scène',
+        VS.trackText(planOk, narrT) === 'Bonjour le monde.');
+    const dlgT = { kind: 'dialogue', sceneId: planOk.scenes[0].id, dialogueIndex: 0 };
+    check('trackText : réplique indexée',
+        VS.trackText(planOk, dlgT) === 'Je commence.');
+    check('trackText : piste hors plan / plan nul → vide',
+        VS.trackText(planOk, { kind: 'narration', sceneId: 'mo_aud_zzz' }) === '' &&
+        VS.trackText(null, narrT) === '' && VS.trackText(planOk, null) === '');
+
+    /* Narrateur en repli : piste prête, sans blob, durée estimée. */
+    w.SpeechSynthesisUtterance = function (t) { this.text = t; };
+    w.speechSynthesis = { speak() {}, cancel() {}, speaking: false };
+    const planFB = M.Director.normalize(fixtureRaw(), null);
+    const trackFB = await M.Narrator.generateScene(planFB, 0);
+    check('repli narrateur : piste prête SANS blob, tts = browser',
+        trackFB.status === 'ready' && trackFB.blobKey === null &&
+        trackFB.tts === 'browser' && trackFB.duration > 0,
+        trackFB.status + '/' + trackFB.tts + '/' + trackFB.blobKey);
+    check('repli narrateur : aucune piste audio fantôme dans le cache',
+        !M.AudioCache.has(trackFB.id));
+    /* Sans Web Speech : échec piper propagé honnêtement (pas de simulation). */
+    delete w.speechSynthesis;
+    delete w.SpeechSynthesisUtterance;
+    let msgNoWeb = '';
+    try { await VS.generate({ text: 'Test sans voix navigateur.' }); }
+    catch (e) { msgNoWeb = e.message; }
+    check('sans Web Speech : échec piper propagé (jamais une durée inventée)',
+        /Piper|chargé/.test(msgNoWeb), msgNoWeb);
+    /* Retour au mock pour le reste de la suite (contrat inchangé). */
+    VS.useProvider('mock');
+    check('repli : mock rétabli pour la suite',
+        VS.listProviders().some(p => p.name === 'mock' && p.active));
 
     /* ── IndexedDB & cache mémoire ── */
     check('IDB.supported() = false sous jsdom (honnête)', M.IDB.supported() === false);
@@ -1210,7 +1384,7 @@ function fixtureRaw() {
     }
 
     /* Toutes les voix : narration scène 0 + 2 répliques scène 1 + narration
-       scènes… le plan de démo a narration sc0 & sc2, 2 répliques sc1. */
+       scène 2… le plan de test a narration sc0 & sc2, 2 répliques sc1. */
     const allRes = await App5.generateVoiceAll();
     check('toutes les voix : 4 segments générés et prêts',
         Array.isArray(allRes) && allRes.length === 4 &&
@@ -1452,7 +1626,7 @@ function fixtureRaw() {
     check('index : bouton export vidéo câblé', !!vidBtn);
     const opened13 = App5.videoExport();
     const dlg13 = w.document.getElementById('mo-export-dialog');
-    check('dialog : ouverture depuis le bouton (plan de démo)',
+    check('dialog : ouverture depuis le bouton (plan de test)',
         opened13 === true && !!dlg13);
     check('dialog : résumé honnête « indisponible » sous jsdom',
         dlg13 && /indisponible/i.test(
@@ -1472,6 +1646,28 @@ function fixtureRaw() {
         App5.videoExport() === true &&
         !!w.document.getElementById('mo-export-dialog'));
     if (M.ExportDialog.isOpen()) M.ExportDialog.close();
+
+    /* ── Robustesse de l'export (v3.31) : jamais de refus silencieux ── */
+    const expSrc = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
+    check('export : démarrage enregistreur protégé (try/catch)',
+        /try\s*\{\s*recorder\.start\(250\)/.test(expSrc) &&
+        /démarrage enregistreur impossible/.test(expSrc));
+    check('export : boucle de rendu rattrapée (fatal → arrêt propre)',
+        /let fatal = null/.test(expSrc) && /Export interrompu \(erreur de rendu\)/.test(expSrc) &&
+        /this\._running = false/.test(expSrc));
+    const dlgSrc13 = fs.readFileSync(path.join(MOTION_DIR, 'ui', 'export-dialog.js'), 'utf8');
+    check('export-dialog : appel Exporter.export encapsulé (try/catch)',
+        /await M\.Exporter\.export/.test(dlgSrc13) &&
+        /erreur inattendue/.test(dlgSrc13) &&
+        /silencieuses dans le fichier/.test(dlgSrc13));
+    const origRunning = M.Exporter.isRunning;
+    M.Exporter.isRunning = () => true;
+    const blocked13 = App5.videoExport();
+    M.Exporter.isRunning = origRunning;
+    check('export : en cours déjà actif → refus visible (pas un clic muet)',
+        blocked13 === false &&
+        /déjà en cours/.test(w.document.getElementById('mo-log').textContent),
+        w.document.getElementById('mo-log').textContent.slice(-160));
 
     check('zéro erreur console après la section 13', page.errors.length === 0,
         page.errors.join(' | '));
@@ -1538,18 +1734,18 @@ function fixtureRaw() {
     check('atelier : retour auto → genre du personnage',
         vAuto14.gender === 'male' && !vAuto14.voiceId, JSON.stringify(vAuto14));
 
-    /* UI : changement de voix → plan, puis recharge de démo cohérent. */
+    /* UI : changement de voix → plan, puis rechargement cohérent. */
     vp14.value = 'fr_FR-siwis-medium';
     vp14.dispatchEvent(new w.Event('change', { bubbles: true }));
     check('atelier : sélecteur de voix → plan.audio.voiceDefault',
         App5.state.plan.audio.voiceDefault === 'fr_FR-siwis-medium',
         App5.state.plan.audio.voiceDefault);
-    App5.loadDemo();
-    check('atelier : démo rechargée conserve la voix choisie',
+    loadPagePlan();
+    check('atelier : plan rechargé conserve la voix choisie',
         App5.state.plan.audio.voiceDefault === 'fr_FR-siwis-medium' &&
         vp14.value === 'fr_FR-siwis-medium',
         App5.state.plan.audio.voiceDefault + '/' + vp14.value);
-    check('atelier : démo reprend ton + scènes du formulaire',
+    check('atelier : plan reprend ton + scènes du formulaire',
         App5.state.plan.direction.tone === 'comique' &&
         App5.state.plan.direction.scenesTarget === 8,
         App5.state.plan.direction.tone + '/' + App5.state.plan.direction.scenesTarget);
@@ -1579,7 +1775,7 @@ function fixtureRaw() {
         !!st15 && st15.querySelectorAll('.mo-step').length === 4);
     const stepIdee15 = st15.querySelector('[data-step="idee"]');
     const stepPlan15 = st15.querySelector('[data-step="plan"]');
-    check('rendu : Plan faite (démo) + Idée active au démarrage',
+    check('rendu : Plan faite (plan chargé) + Idée active au démarrage',
         stepPlan15.classList.contains('is-done') &&
         stepIdee15.classList.contains('is-active'));
     const idea15 = w.document.getElementById('mo-idea');
@@ -1814,7 +2010,16 @@ function fixtureRaw() {
     const vid17 = w.document.getElementById('mo-export-video');
     check('repli : « Exporter la vidéo » hors du groupe repliable',
         !!vid17 && !!extra17 && !extra17.contains(vid17));
-    check('repli : bascule AVANT le groupe extra (collée à l export)',
+    const th17 = w.document.getElementById('mo-theater');
+    check('topbar : ordre maquette Exporter → plein écran → bascule → menu',
+        !!vid17 && !!th17 && !!tog17 && !!extra17 &&
+        (vid17.compareDocumentPosition(th17) & w.Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+        (th17.compareDocumentPosition(tog17) & w.Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+        (tog17.compareDocumentPosition(extra17) & w.Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    check('topbar : théâtre dans le groupe de droite, plus dans la barre de scène',
+        !!th17 && !!th17.closest('.mo-topbar-right') &&
+        !w.document.querySelector('.mo-stage-bar #mo-theater'));
+    check('repli : bascule AVANT le groupe extra (menu en surimpression)',
         !!tog17 && !!extra17 &&
         (tog17.compareDocumentPosition(extra17) & w.Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
     check('repli : actions secondaires regroupées (sauvegarde/projets/export/import)',
@@ -1831,6 +2036,16 @@ function fixtureRaw() {
     tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
     check('repli : second clic → actions masquées',
         extra17.hasAttribute('hidden') &&
+        w.localStorage.getItem('lsv-motion-topbar') === '0');
+
+    /* ── Menu en surimpression : clic extérieur → refermé (v3.31) ── */
+    tog17.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : menu ouvert avant le test d’ouverture extérieure',
+        !extra17.hasAttribute('hidden'));
+    w.document.body.dispatchEvent(new w.Event('click', { bubbles: true }));
+    check('repli : clic à l’extérieur → menu refermé + état mémorisé',
+        extra17.hasAttribute('hidden') &&
+        tog17.getAttribute('aria-expanded') === 'false' &&
         w.localStorage.getItem('lsv-motion-topbar') === '0');
 
     /* ── Cartes : un repli par titre, secondaires repliés par défaut ── */
@@ -1897,6 +2112,11 @@ function fixtureRaw() {
     check('repli : styles repli carte + groupe topbar présents',
         /\.mo-card-collapsed/.test(css17) && /\.mo-topbar-extra\[hidden\]/.test(css17) &&
         /prefers-reduced-motion/.test(css17));
+    check('topbar : menu en surimpression (absolute) + groupe sans wrap (maquette)',
+        /\.mo-topbar-extra\s*\{[^}]*position:\s*absolute/.test(css17) &&
+        /\.mo-topbar-right\s*\{[^}]*flex-wrap:\s*nowrap/.test(css17));
+    check('topbar : « Exporter la vidéo » largeur auto (jamais width:100%)',
+        /#mo-export-video\s*\{[^}]*width:\s*auto/.test(css17));
     /* Design system « Obsidienne & Or » (refonte UI) : palette stricte. */
     check('palette : accents verts/teal bannis du CSS',
         !/#14b8a6|#0d9488|#5eead4|#34d399|#6ee7b7|#2dd4bf|#99f6e4|#2563eb/.test(css17));

@@ -23,6 +23,7 @@
     let bound = null;        /* { tl, getPlan, isBusy } — timeline courante */
     let overlayKey = null;   /* dernière cue rendue (évite les réécritures) */
     const els = new Map();   /* trackId → { el, url, blobKey } — pool persistant */
+    const spoken = new Set(); /* pistes voix navigateur déjà énoncées (live) */
 
     function clamp01(v) {
         return (!isFinite(v) ? 1 : (v < 0 ? 0 : (v > 1 ? 1 : v)));
@@ -82,6 +83,12 @@
 
     function stopAll() {
         els.forEach(pauseEntry);
+        if (spoken.size) {
+            spoken.clear();
+            if (M.VoiceService && typeof M.VoiceService.stopSpeak === 'function') {
+                M.VoiceService.stopSpeak();
+            }
+        }
     }
 
     /* Pool d'éléments : recréé seulement si le blob a changé. */
@@ -122,20 +129,36 @@
     }
 
     /* Lecture de la voix off : les pistes de la scène courante dont la fenêtre
-       couvre le temps local tournent, toutes les autres s'arrêtent. */
+       couvre le temps local tournent, toutes les autres s'arrêtent.
+       Deux chemins : blob WAV (élément <audio>) et voix navigateur (synthèse
+       live, énoncée une fois par fenêtre de piste). */
     function syncAudio(plan, scene, local) {
-        if (!canPlay()) return;
         const tracks = (plan.audio && Array.isArray(plan.audio.tracks))
             ? plan.audio.tracks : [];
         const master = plan.audio ? plan.audio.masterVolume : 1;
         const active = new Set();
+        let browserActive = false;
         tracks.forEach(t => {
-            if (!t || t.sceneId !== scene.id || t.status !== 'ready' || !t.blobKey) return;
+            if (!t || t.sceneId !== scene.id || t.status !== 'ready') return;
             const dur = Number(t.duration) || 0;
             const start = Number(t.start) || 0;
             if (dur <= 0) return;
             if (local < start || local > start + dur) return;
             active.add(t.id);
+            if (!t.blobKey) {
+                /* Repli voix navigateur : pas de blob, synthèse live. */
+                if (t.tts === 'browser') {
+                    browserActive = true;
+                    if (!spoken.has(t.id)) {
+                        spoken.add(t.id);
+                        if (M.VoiceService && typeof M.VoiceService.speak === 'function') {
+                            M.VoiceService.speak(M.VoiceService.trackText(plan, t));
+                        }
+                    }
+                }
+                return;
+            }
+            if (!canPlay()) return;
             const entry = ensureEntry(t);
             if (!entry) return;
             const el = entry.el;
@@ -150,6 +173,14 @@
                 el.volume = levelFor(t, local, master);
             } catch (e) { /* média non prêt : on continue */ }
         });
+        /* Fin de fenêtre voix navigateur → on coupe la synthèse. */
+        if (!browserActive && spoken.size) {
+            spoken.clear();
+            if (M.VoiceService && typeof M.VoiceService.stopSpeak === 'function') {
+                M.VoiceService.stopSpeak();
+            }
+        }
+        if (!canPlay()) return;
         els.forEach((entry, id) => {
             if (active.has(id)) return;
             pauseEntry(entry);

@@ -159,12 +159,33 @@
                     cancel.textContent = 'Annuler';
                     fill.style.width = '0%';
                     log('Export vidéo lancé (' + (caps ? caps.bestLabel : '') + ')…');
+                    /* Voix navigateur : aucun fichier audio possible → avertissement
+                       honnête AVANT l'encodage (la vidéo sortira silencieuse dessus). */
+                    const tracksAll = (plan && plan.audio && Array.isArray(plan.audio.tracks))
+                        ? plan.audio.tracks : [];
+                    const browserVoices = tracksAll.filter(t =>
+                        t && t.status === 'ready' && t.tts === 'browser').length;
+                    if (browserVoices) {
+                        log(browserVoices + ' piste(s) en voix du navigateur : ' +
+                            'silencieuses dans le fichier (aucun audio exportable).');
+                    }
                     const quality = (document.getElementById('mo-export-quality') || {}).value || 'high';
                     if (plan) plan.exportSettings = { quality: quality };
-                    const result = await M.Exporter.export(plan, (ratio, text) => {
-                        fill.style.width = Math.round(ratio * 100) + '%';
-                        status.textContent = text;
-                    }, stage);
+                    let result;
+                    try {
+                        result = await M.Exporter.export(plan, (ratio, text) => {
+                            fill.style.width = Math.round(ratio * 100) + '%';
+                            status.textContent = text;
+                        }, stage);
+                    } catch (e) {
+                        /* Jamais d'exception muette : message visible + bouton réarmé. */
+                        console.warn('[Motion] Export : échec inattendu', e);
+                        finishUi('Export impossible : erreur inattendue. Réessaie.', 'error');
+                        log('Export impossible : erreur inattendue. Réessaie.', 'error');
+                        start.disabled = false;
+                        cancel.textContent = 'Fermer';
+                        return;
+                    }
 
                     if (result && result.ok) {
                         fill.style.width = '100%';

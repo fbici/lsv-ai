@@ -8,19 +8,29 @@
    vendorisé) — synthèse dans le navigateur (WebAssembly), sans clé, sans
    coût, sans secret, voix françaises, sortie WAV réelle exportable.
 
+   REPLI AUTOMATIQUE (v3.31) : si Piper échoue (modèle non téléchargé,
+   réseau/HuggingFace inaccessible, WebAssembly indisponible) ET que la
+   Web Speech API du navigateur est là, le segment bascule SANS ERREUR sur
+   le fournisseur `browser` : la voix du navigateur est prise par défaut.
+   Sans blob → durée ESTIMÉE au texte (≈15 car./s, jamais présentée comme
+   mesurée), lecture directe par `speak()` (aperçu), silence honnête à
+   l'export (aucun fichier audio possible).
+
    Choix motivé (Sprint 5) — candidats évalués :
      • Agnes (fournisseur de la passerelle) : aucun endpoint TTS documenté
        (chat / image / vidéo seulement) → écarté.
      • Web Speech API : synthèse réelle mais AUCUN blob → pas mesurable,
-       pas exportable en MP4 → écarté comme générateur.
+       pas exportable en MP4 → écarté comme générateur PRINCIPAL, retenu
+       en REPLI (aucune autre voix disponible hors ligne).
      • OpenAI / ElevenLabs / Google TTS : clé absente du projet →
        non activable (règle : aucun secret côté client) → écartés.
      • Edge TTS (websocket non officielle) : fragile, conditions
        d'utilisation incertaines → écarté.
      • Piper : MIT, offline après téléchargement du modèle, voix FR,
        blob WAV → RETENU.
-   Jamais de simulation : si la synthèse échoue, le segment passe en
-   statut `error` avec un message honnête et reste régénérable seul.
+   Jamais de simulation : si la synthèse échoue ET qu'aucun repli n'est
+   disponible, le segment passe en statut `error` avec un message honnête
+   et reste régénérable seul.
 
    Contrat :
      VoiceService.available() → {ok, provider, voices[], message}
@@ -250,6 +260,37 @@
         }
     };
 
+    /* ── Repli : voix du navigateur (Web Speech API) ───────────────────────
+       Pas de blob (la synthèse est « live ») : la durée est ESTIMÉE au
+       texte — jamais présentée comme mesurée. Lecture via speak(). */
+    providers.browser = {
+        label: 'Voix du navigateur (Web Speech API)',
+        available() {
+            const ok = typeof window.speechSynthesis === 'object' &&
+                typeof window.SpeechSynthesisUtterance === 'function';
+            return {
+                ok: ok,
+                provider: 'browser',
+                voices: VOICES,
+                message: ok ? '' :
+                    'Voix du navigateur indisponible (Web Speech API absente).'
+            };
+        },
+        async generate(opts) {
+            const info = this.available();
+            if (!info.ok) throw new Error(info.message || 'Voix du navigateur indisponible.');
+            const text = String((opts && opts.text) || '');
+            /* Estimation honnête : lecture ≈15 caractères/seconde en français. */
+            const duration = Math.max(0.6, Math.min(120, text.length / 15));
+            return { browser: true, blob: null, duration: duration, words: null };
+        }
+    };
+
+    /* Durée estimée d'un segment en voix navigateur (partagée tests/UI). */
+    function estimateBrowserDuration(text) {
+        return Math.max(0.6, Math.min(120, String(text || '').length / 15));
+    }
+
     function available() {
         const impl = providers[current];
         if (!impl) {
@@ -266,7 +307,9 @@
     }
 
     /* Génération d'un segment : valide, synthétise, mesure la durée.
-       Lève une Error au message français (l'appelant pose statut `error`). */
+       Échec du fournisseur courant → repli AUTOMATIQUE sur la voix du
+       navigateur (si disponible) ; sinon lève une Error au message
+       français (l'appelant pose statut `error`). */
     async function generate(opts) {
         const text = String((opts && opts.text) || '').trim();
         if (!text) throw new Error('Texte vide : rien à synthétiser.');
@@ -275,7 +318,37 @@
         }
         const impl = providers[current];
         if (!impl) throw new Error('Fournisseur vocal inconnu : ' + current);
-        const res = await impl.generate(Object.assign({}, opts, { text: text }));
+        let res;
+        try {
+            res = await impl.generate(Object.assign({}, opts, { text: text }));
+        } catch (e) {
+            /* Repli : connexion au modèle absente ou en panne → la voix du
+               navigateur est prise par défaut, sans erreur pour l'utilisateur. */
+            const browser = providers.browser;
+            const canFallback = current !== 'browser' && browser &&
+                browser.available().ok;
+            if (!canFallback) throw e;
+            console.warn('[Motion] Voix : repli sur la voix du navigateur', e);
+            const alt = await browser.generate(Object.assign({}, opts, { text: text }));
+            return {
+                blob: null,
+                duration: alt.duration,
+                words: null,
+                provider: 'browser',
+                browser: true,
+                fallback: (e && e.message) || String(e)
+            };
+        }
+        if (res && res.browser) {
+            return {
+                blob: null,
+                duration: res.duration,
+                words: res.words || null,
+                provider: 'browser',
+                browser: true,
+                fallback: null
+            };
+        }
         if (!res || !res.blob) throw new Error('Le fournisseur n’a renvoyé aucun audio.');
         const duration = await measureDuration(res.blob);
         return { blob: res.blob, duration: duration, words: res.words || null, provider: current };
@@ -323,11 +396,52 @@
         if (playing) { try { playing.pause(); } catch (e) {} playing = null; }
     }
 
+    /* ── Voix navigateur : lecture live (aperçu) ───────────────────────────
+       La Web Speech API ne produit aucun fichier : speak() sert à l'écoute
+       d'une piste `tts:'browser'` (le bouton Écouter, l'aperçu). */
+    function speak(text) {
+        const s = window.speechSynthesis;
+        const U = window.SpeechSynthesisUtterance;
+        if (!s || typeof U !== 'function' || typeof s.speak !== 'function') return false;
+        const t = String(text || '').trim();
+        if (!t) return false;
+        try {
+            if (typeof s.cancel === 'function') s.cancel();
+            const u = new U(t);
+            u.lang = 'fr-FR';
+            s.speak(u);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function stopSpeak() {
+        const s = window.speechSynthesis;
+        if (s && typeof s.cancel === 'function') {
+            try { s.cancel(); } catch (e) { /* rien */ }
+        }
+    }
+
+    /* Texte d'une piste vocale, relu dans le plan (narration ou réplique). */
+    function trackText(plan, track) {
+        if (!plan || !track || !Array.isArray(plan.scenes)) return '';
+        for (let i = 0; i < plan.scenes.length; i++) {
+            const scene = plan.scenes[i];
+            if (!scene || scene.id !== track.sceneId) continue;
+            if (track.kind === 'narration') return String(scene.narration || '');
+            const lines = Array.isArray(scene.dialogue) ? scene.dialogue : [];
+            const line = lines[Number(track.dialogueIndex)];
+            return line ? String(line.text || '') : '';
+        }
+        return '';
+    }
+
     M.AudioCache = AudioCache;
     M.VoiceService = {
         VOICES, providers,
         available, generate, register, useProvider, listProviders,
         resolveVoice, measureDuration, wavDurationSeconds, blobToBuffer,
-        play, stop
+        play, stop, speak, stopSpeak, trackText, estimateBrowserDuration
     };
 })();

@@ -46,8 +46,12 @@
                 title="Exporter la vidéo (MP4 ou WebM, encodage temps réel)">
                 <span class="ms">movie</span> Exporter la vidéo
             </button>
-            <!-- Bascule des actions secondaires : collée à « Exporter la vidéo »,
-                 groupe fermé par défaut (Sprint 9). -->
+            <button type="button" class="mo-tbtn" id="mo-theater"
+                title="Mode théâtre — plein écran de la scène">
+                <span class="ms">fullscreen</span>
+            </button>
+            <!-- Bascule des actions secondaires : TOUJOURS en dernier (cf.
+                 maquette), menu en surimpression sous l'en-tête (v3.31). -->
             <button type="button" class="mo-tbtn" id="mo-topbar-toggle"
                 title="Afficher les actions" aria-expanded="false"
                 aria-controls="mo-topbar-extra">
@@ -152,12 +156,9 @@
                 <button type="button" class="mo-btn mo-btn-primary" id="mo-generate">
                     <span class="ms">auto_awesome</span> Générer le plan (IA)
                 </button>
-                <button type="button" class="mo-btn mo-btn-ghost" id="mo-demo">
-                    <span class="ms">science</span> Charger le plan de démonstration
-                </button>
                 <div class="mo-hint" id="mo-hint">
                     La génération IA nécessite un compte connecté (passerelle LSV,
-                    quota chat). Le plan de démonstration fonctionne hors ligne.
+                    quota chat). Tu peux aussi importer un plan JSON existant.
                 </div>
             </div>
 
@@ -184,10 +185,6 @@
                 <span class="mo-stage-label" id="mo-stage-label">Aucune scène</span>
                 <span class="mo-stage-tools">
                     <span class="mo-stage-dims" id="mo-stage-dims"></span>
-                    <button type="button" class="mo-tbtn" id="mo-theater"
-                        title="Mode théâtre — plein écran 9:16">
-                        <span class="ms">fullscreen</span>
-                    </button>
                 </span>
             </div>
             <!-- ── Transport (Sprint 3) ──────────────────────────────── -->

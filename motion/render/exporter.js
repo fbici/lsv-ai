@@ -209,46 +209,71 @@
             const now = () => (typeof performance !== 'undefined' && performance.now)
                 ? performance.now() : Date.now();
 
-            recorder.start(250);
+            /* Démarrage protégé : une exception ici ne doit pas laisser
+               `_running` coincé à true (bouton d'export mort en silence). */
+            try {
+                recorder.start(250);
+            } catch (e) {
+                console.warn('[Motion] Export : démarrage enregistreur impossible', e);
+                if (timer) clearTimeout(timer);
+                this._pauseAudio(audioTracks);
+                this._cleanup(videoStream, audioTracks);
+                if (M.AudioMixer) M.AudioMixer.disconnectExport();
+                this._running = false;
+                return { ok: false, error: 'Démarrage de l’enregistrement impossible ' +
+                    'sur ce navigateur. Réessaie ou change de navigateur.' };
+            }
 
+            /* Toute exception de la boucle est rattrapée : elle arrête proprement
+               l'enregistrement au lieu de tuer la boucle en silence. */
+            let fatal = null;
             const tick = async () => {
-                if (this._cancelled) { stopRecording(); return; }
-                const elapsed = (now() - t0) / 1000;
-                const t = Math.min(duration, elapsed);
+                try {
+                    if (this._cancelled) { stopRecording(); return; }
+                    const elapsed = (now() - t0) / 1000;
+                    const t = Math.min(duration, elapsed);
 
-                /* Horloge de l'aperçu : seek → transitions/gestes/transport. */
-                try { tl.seek(t); } catch (e) { /* lecture figée */ }
+                    /* Horloge de l'aperçu : seek → transitions/gestes/transport. */
+                    try { tl.seek(t); } catch (e) { /* lecture figée */ }
 
-                /* Audio : synchro des fenêtres mesurées + niveaux/fondus. */
-                this._syncAudio(plan, audioTracks, t, segStartOf);
-
-                /* Cadre : rasterise le SVG vivant de la scène active, puis
-                   les sous-titres incrustés (dessinés dans le canvas). */
-                const idx = (typeof tl.sceneAt === 'function')
-                    ? tl.sceneAt(t)
-                    : M.SVGToCanvas.sceneIndexAt(segments, t);
-                const slots = stage.slots() || [];
-                const slot = slots[idx];
-                if (slot) {
+                    /* Audio : synchro des fenêtres mesurées + niveaux/fondus. */
                     try {
-                        await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
-                    } catch (e) { /* frame non dessinée : on continue */ }
-                }
-                if (plan.subtitles && plan.subtitles.enabled !== false &&
-                    plan.subtitles.burnIn !== false) {
-                    const scene = plan.scenes[idx];
-                    const local = t - segStartOf(scene ? scene.id : null);
-                    const cue = M.SVGToCanvas.cueAt(scene, local);
-                    if (cue) this._drawCue(ctx, cue, res, plan.subtitles);
-                }
+                        this._syncAudio(plan, audioTracks, t, segStartOf);
+                    } catch (e) { /* audio non prêt : on continue */ }
 
-                if (onProgress) {
-                    onProgress(Math.min(1, t / duration),
-                        'Export en cours — ' + Math.round(t) + ' / ' +
-                        Math.round(duration) + ' s');
-                }
+                    /* Cadre : rasterise le SVG vivant de la scène active, puis
+                       les sous-titres incrustés (dessinés dans le canvas). */
+                    const idx = (typeof tl.sceneAt === 'function')
+                        ? tl.sceneAt(t)
+                        : M.SVGToCanvas.sceneIndexAt(segments, t);
+                    const slots = stage.slots() || [];
+                    const slot = slots[idx];
+                    if (slot) {
+                        try {
+                            await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
+                        } catch (e) { /* frame non dessinée : on continue */ }
+                    }
+                    if (plan.subtitles && plan.subtitles.enabled !== false &&
+                        plan.subtitles.burnIn !== false) {
+                        const scene = plan.scenes[idx];
+                        const local = t - segStartOf(scene ? scene.id : null);
+                        const cue = M.SVGToCanvas.cueAt(scene, local);
+                        if (cue) this._drawCue(ctx, cue, res, plan.subtitles);
+                    }
 
-                if (elapsed >= duration + 0.15) { stopRecording(); return; }
+                    if (onProgress) {
+                        onProgress(Math.min(1, t / duration),
+                            'Export en cours — ' + Math.round(t) + ' / ' +
+                            Math.round(duration) + ' s');
+                    }
+
+                    if (elapsed >= duration + 0.15) { stopRecording(); return; }
+                } catch (e) {
+                    console.warn('[Motion] Export : erreur de rendu, arrêt propre', e);
+                    fatal = 'Export interrompu (erreur de rendu). Réessaie.';
+                    stopRecording();
+                    return;
+                }
                 timer = setTimeout(tick, interval);
             };
             timer = setTimeout(tick, interval);
@@ -261,6 +286,7 @@
             if (M.AudioMixer) M.AudioMixer.disconnectExport();
             this._running = false;
 
+            if (fatal) return { ok: false, error: fatal };
             if (this._cancelled) return { ok: false, cancelled: true };
             if (!chunks.length) {
                 return { ok: false, error: 'Aucune donnée produite (format non supporté ?).' };

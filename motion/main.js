@@ -1,96 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    LSV Motion Studio — amorçage (Sprint 3 : plan → scènes SVG → lecture)
    ───────────────────────────────────────────────────────────────────────────
-   Charge un plan (IA via passerelle, ou démonstration hors ligne), le
-   normalise/valide, construit les couches des scènes, les rend en emplacements
-   empilés et pilote la lecture (timeline, transitions, gestes, transport).
+   Charge un plan (IA via passerelle ou import JSON), le normalise/valide,
+   construit les couches des scènes, les rend en emplacements empilés et
+   pilote la lecture (timeline, transitions, gestes, transport).
+   Aucun plan de démonstration : le stage reste vide jusqu'à une génération
+   ou un import (v3.31).
    Modèle exposé : window.LSVMotion.App.
    ═══════════════════════════════════════════════════════════════════════════ */
 (function () {
     const M = (window.LSVMotion = window.LSVMotion || {});
-
-    /* ── Plan de démonstration (réel : même schéma que l'IA) ───────────── */
-    const DEMO_RAW = {
-        title: 'Noah lance son studio',
-        logline: 'Un jeune créateur transforme une idée en premier projet, malgré les doutes.',
-        characters: [
-            {
-                name: 'Noah',
-                description: 'Jeune créateur déterminé, 28 ans.',
-                palette: { skin: '#8d5524', hair: '#141414', primary: '#0d9488', secondary: '#0f172a' },
-                outfit: { type: 'casual', colors: { shirt: '#0d9488', pants: '#0f172a' } },
-                voiceGender: 'male'
-            },
-            {
-                name: 'Léa',
-                description: 'Amie créatrice, conseille et encourage.',
-                palette: { skin: '#c68642', hair: '#1f1235', primary: '#7c3aed', secondary: '#1e1b4b' },
-                outfit: { type: 'casual', colors: { shirt: '#a78bfa', pants: '#1e1b4b' } },
-                voiceGender: 'female'
-            }
-        ],
-        scenes: [
-            {
-                title: "L'étincelle",
-                durationHint: 6,
-                background: { decor: 'city-day', params: {} },
-                narration: 'Noah arpente les rues de la ville, plein d idées en tête.',
-                dialogue: [],
-                direction: 'Noah marche dans la ville au soleil levant.',
-                elements: [
-                    { kind: 'object', key: 'building-tall', x: 0.16, y: 0.4, scale: 0.7 },
-                    { kind: 'object', key: 'building-shop', x: 0.8, y: 0.55, scale: 0.6 },
-                    { kind: 'character', key: 'Noah', x: 0.4, y: 0.86, scale: 1 },
-                    { kind: 'object', key: 'phone', x: 0.62, y: 0.7, scale: 1 }
-                ],
-                animation: [{ element: 'Noah', kind: 'enter', at: 0.3, effect: 'fade-up' }],
-                sound: [{ kind: 'ambience', name: 'city', at: 0 }],
-                transition: { in: 'fade', out: 'slide-left' }
-            },
-            {
-                title: 'Le doute',
-                durationHint: 6,
-                background: { decor: 'market', params: {} },
-                narration: '',
-                dialogue: [
-                    { character: 'Léa', text: 'Tu es sûr de toi ? Le marché est difficile.', expression: 'reflection', gesture: 'talk' },
-                    { character: 'Noah', text: "J'y crois. Je vais commencer petit.", expression: 'determination', gesture: 'point' }
-                ],
-                direction: 'Léa et Noah se parlent devant les étals du marché.',
-                elements: [
-                    { kind: 'character', key: 'Léa', x: 0.3, y: 0.88, scale: 1 },
-                    { kind: 'character', key: 'Noah', x: 0.68, y: 0.88, scale: 1 },
-                    { kind: 'object', key: 'box', x: 0.5, y: 0.72, scale: 0.8 }
-                ],
-                animation: [
-                    { element: 'Léa', kind: 'gesture', at: 1, effect: 'talk' },
-                    { element: 'Noah', kind: 'gesture', at: 3, effect: 'talk' }
-                ],
-                sound: [{ kind: 'ambience', name: 'market', at: 0 }],
-                transition: { in: 'slide-left', out: 'fade' }
-            },
-            {
-                title: 'Le lancement',
-                durationHint: 6,
-                background: { decor: 'abstract', params: {} },
-                narration: "Le premier client signe. L'aventure commence vraiment.",
-                dialogue: [],
-                direction: 'Symbole de réussite : argent et éclats de joie.',
-                elements: [
-                    { kind: 'object', key: 'money', x: 0.5, y: 0.5, scale: 1.4 },
-                    { kind: 'shape', key: 'star', x: 0.26, y: 0.3, scale: 1 },
-                    { kind: 'shape', key: 'star', x: 0.76, y: 0.34, scale: 0.8 },
-                    { kind: 'character', key: 'Noah', x: 0.5, y: 0.9, scale: 1.1 }
-                ],
-                animation: [
-                    { element: 'money', kind: 'enter', at: 0.4, effect: 'bounce' },
-                    { element: 'star', kind: 'enter', at: 0.8, effect: 'fade-up' }
-                ],
-                sound: [{ kind: 'sfx', name: 'success', at: 0.5 }],
-                transition: { in: 'zoom', out: 'fade' }
-            }
-        ]
-    };
 
     const state = {
         plan: null, sceneIndex: 0, tl: null, slots: [], scrubbing: false,
@@ -457,7 +376,10 @@
             log('Charge un plan avant d’exporter la vidéo.', 'error');
             return false;
         }
-        if (M.Exporter && M.Exporter.isRunning()) return false;
+        if (M.Exporter && M.Exporter.isRunning()) {
+            log('Un export est déjà en cours : attends sa fin ou annule-le.', 'error');
+            return false;
+        }
         if (!state.slots.length) state.slots = buildSlots(state.plan);
         const stage = {
             slots: () => state.slots,
@@ -872,7 +794,12 @@
         (results || []).forEach(t => {
             if (!t) return;
             if (t.status === 'ready') {
-                log('Voix prête : ' + trackLabel(t) + ' (' + fmtTime(t.duration) + ' mesurées).', 'ok');
+                if (t.tts === 'browser') {
+                    log('Voix prête : ' + trackLabel(t) +
+                        ' (voix du navigateur, durée estimée).', 'ok');
+                } else {
+                    log('Voix prête : ' + trackLabel(t) + ' (' + fmtTime(t.duration) + ' mesurées).', 'ok');
+                }
             } else if (t.status === 'error') {
                 log('Voix en erreur — ' + trackLabel(t) + ' : ' + (t.error || 'erreur inconnue'), 'error');
             }
@@ -939,6 +866,13 @@
         if (action === 'play') {
             const blob = track.blobKey ? M.AudioCache.get(track.blobKey) : null;
             if (!blob) {
+                if (track.tts === 'browser') {
+                    /* Repli voix navigateur : synthèse live, pas de fichier. */
+                    const text = M.VoiceService.trackText(plan, track);
+                    const ok = M.VoiceService.speak(text);
+                    if (!ok) log('Voix du navigateur indisponible dans ce navigateur.', 'error');
+                    return;
+                }
                 log('Audio non disponible pour « ' + trackLabel(track) +
                     ' » : réouvre le projet ou régénère la piste.', 'error');
                 return;
@@ -1104,15 +1038,6 @@
         const vp = document.getElementById('mo-voice-pick');
         if (plan && plan.audio && vp) plan.audio.voiceDefault = vp.value || 'auto';
         return plan;
-    }
-
-    function loadDemo() {
-        try {
-            const plan = M.Director.normalize(JSON.parse(JSON.stringify(DEMO_RAW)), directionFromForm());
-            setPlan(applyVoicePick(plan), 'démonstration hors ligne');
-        } catch (e) {
-            setError(e);
-        }
     }
 
     /* ── Générer la vidéo (Sprint 9) ─────────────────────────────────────
@@ -1291,12 +1216,20 @@
             applyTopbar(open);
             storeSet(TOPBAR_STORE, open ? '1' : '0');
         });
+        /* Menu en surimpression : un clic à l'extérieur le referme. */
+        document.addEventListener('click', e => {
+            const extra = document.getElementById('mo-topbar-extra');
+            if (!extra || extra.hasAttribute('hidden')) return;
+            const tgt = e && e.target;
+            if (!tgt) return;
+            if (extra.contains(tgt) || toggle.contains(tgt)) return;
+            applyTopbar(false);
+            storeSet(TOPBAR_STORE, '0');
+        });
     }
 
     function init() {
-        const demo = document.getElementById('mo-demo');
         const gen = document.getElementById('mo-generate');
-        if (demo) demo.addEventListener('click', loadDemo);
         if (gen) gen.addEventListener('click', generate);
         wireTransport();
         wireHistoryButtons();
@@ -1316,8 +1249,8 @@
         });
         const stage = document.getElementById('mo-stage');
         if (stage) stage.addEventListener('click', selectLayerFromEvent);
-        /* Pas de plan auto-chargé : le stage reste vide tant que l'utilisateur
-           ne génère pas ou ne charge pas la démonstration (Sprint 9). */
+        /* Aucun plan auto-chargé et aucune démonstration : le stage reste
+           vide tant que l'utilisateur ne génère pas ou n'importe pas (v3.31). */
         syncUndoButtons();
         log('Moteur SVG prêt : ' + M.Components.keys().length + ' composants, ' +
             M.Decorators.keys().length + ' décors, ' +
@@ -1326,12 +1259,12 @@
     }
 
     M.App = {
-        state, DEMO_RAW, init, setPlan, renderScene, renderSceneList, buildSlots, showSlot,
-        directionFromForm, log, setError, loadDemo, generate, syncTransport,
+        state, init, setPlan, renderScene, renderSceneList, buildSlots, showSlot,
+        directionFromForm, log, setError, generate, syncTransport,
         mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
         saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
         renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track,
-        generateVideo, wireGenerateVideo
+        generateVideo, wireGenerateVideo, applyVoicePick
     };
 
     if (document.readyState === 'loading') {

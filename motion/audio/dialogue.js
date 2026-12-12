@@ -76,9 +76,17 @@
                 text: text,
                 voice: voiceOfCharacter(plan, line.characterId)
             });
-            track.blobKey = track.id;
-            M.AudioCache.set(track.blobKey, res.blob);
-            await M.AudioCache.save(track.blobKey, res.blob);
+            if (res.browser || !res.blob) {
+                /* Repli voix navigateur : aucun blob, durée estimée. */
+                if (track.blobKey) M.AudioCache.purge(track.blobKey);
+                track.blobKey = null;
+                track.tts = 'browser';
+            } else {
+                track.blobKey = track.id;
+                M.AudioCache.set(track.blobKey, res.blob);
+                await M.AudioCache.save(track.blobKey, res.blob);
+                track.tts = null;
+            }
             track.duration = res.duration;
             track.status = 'ready';
             track.error = null;
