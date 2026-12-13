@@ -231,9 +231,44 @@
         return film;
     }
 
+    /* Hydratation d'un film rechargé depuis FilmLibrary (v3.33) :
+       AUCUN appel ImageService/VoiceService (zéro quota). Précharge les
+       images déjà générées (URL/data-URI) et recharge les blobs audio
+       depuis IndexedDB via les blobKey des scènes. */
+    async function hydrate(film, opts) {
+        if (!film || !Array.isArray(film.scenes) || !film.scenes.length) {
+            throw new Error('Film vide : rien à hydrater.');
+        }
+        const o = opts || {};
+        const log = (typeof o.log === 'function') ? o.log : function () {};
+        for (let i = 0; i < film.scenes.length; i++) {
+            const sc = film.scenes[i];
+            const n = (i + 1) + '/' + film.scenes.length;
+            try {
+                if (sc.iconData) sc.iconImg = await preloadImage(sc.iconData, IMAGE_TIMEOUT);
+                else { sc.iconData = FALLBACK_ICON; sc.iconImg = null; }
+            } catch (e) { sc.iconImg = null; }
+            try {
+                if (sc.imageUrl) sc.img = await preloadImage(sc.imageUrl, IMAGE_TIMEOUT);
+            } catch (e) { /* repli décor déjà en place */ }
+            try {
+                if (sc.accentUrl) sc.accentImg = await preloadImage(sc.accentUrl, IMAGE_TIMEOUT);
+            } catch (e) { /* accent facultatif */ }
+            if (sc.blobKey && M.AudioCache && typeof M.AudioCache.get === 'function' &&
+                !M.AudioCache.get(sc.blobKey) && M.IDB && typeof M.IDB.getBlob === 'function') {
+                try {
+                    const blob = await M.IDB.getBlob(sc.blobKey);
+                    if (blob && typeof M.AudioCache.set === 'function') M.AudioCache.set(sc.blobKey, blob);
+                } catch (e) { /* best-effort : scène muette */ }
+            }
+            log('Scène ' + n + ' restaurée.');
+        }
+        return film;
+    }
+
     M.FilmAssets = {
         FALLBACK_ICON, ICON_TIMEOUT, IMAGE_TIMEOUT, AUDIO_TIMEOUT,
         resolveIcon, preloadImage, audioDuration, durationOfBlob, clampDur,
-        prepare
+        prepare, hydrate
     };
 })();

@@ -1748,18 +1748,22 @@
     function renderUsage() {
         if (!$('limits-table')) return;
         var rows = State.usage || [];
-        var images = 0, videos = 0, chats = 0;
-        rows.forEach(function (a) { images += a.image; videos += a.video; chats += a.chat; });
+        var images = 0, videos = 0, chats = 0, motions = 0;
+        rows.forEach(function (a) {
+            images += a.image; videos += a.video; chats += a.chat;
+            motions += a.motion || 0;
+        });
         if ($('kpi-limits')) {
             $('kpi-limits').innerHTML =
                 kpi('Comptes actifs', num(rows.length), 'aujourd\'hui (UTC)', 'group', COLORS.chat) +
                 kpi('Images', num(images), 'unités consommées', 'image', COLORS.image) +
                 kpi('Vidéos', num(videos), 'générées', 'movie', COLORS.video) +
-                kpi('Chat', num(chats), 'messages', 'forum', COLORS.project);
+                kpi('Chat', num(chats), 'messages', 'forum', COLORS.project) +
+                kpi('Motion', num(motions), 'plans vidéo', 'animation', COLORS.motion);
         }
         $('limits-table').innerHTML = tableHTML(
             [{ label: 'Compte' }, { label: 'E-mail' }, { label: 'Images' }, { label: 'Vidéos' },
-             { label: 'Chat' }, { label: 'Total' }, { label: 'Dernière activité' }],
+             { label: 'Chat' }, { label: 'Motion' }, { label: 'Total' }, { label: 'Dernière activité' }],
             rows.map(function (a) {
                 return [
                     esc(a.full_name || '—'),
@@ -1767,6 +1771,7 @@
                     num(a.image),
                     num(a.video),
                     num(a.chat),
+                    num(a.motion || 0),
                     num(a.total),
                     a.last ? esc(fmtDateTime(a.last)) : '—'
                 ];

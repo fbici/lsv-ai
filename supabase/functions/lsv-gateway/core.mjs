@@ -1185,8 +1185,13 @@ export function createHandler(options = {}) {
         try {
             /* La clé du fournisseur est injectée ICI, côté serveur. Aucune
                authorization du client n'est transmise. La rotation tente les
-               candidats du pool dans l'ordre (429/401 → clé suivante). */
-            res = await fetchWithKeyPool(providerKeys, (key) => doFetch(providerBase + path + url.search, {
+               candidats du pool dans l'ordre (429/401 → clé suivante).
+               v3.33 : /v1/motion* est facturé en quota Motion (3/jour) mais
+               le corps est un corps chat → on réécrit le chemin amont vers
+               /v1/chat/completions (Agnes ne expose pas /v1/motion). */
+            const upPath = path.startsWith('/v1/motion')
+                ? '/v1/chat/completions' : path;
+            res = await fetchWithKeyPool(providerKeys, (key) => doFetch(providerBase + upPath + url.search, {
                 method: request.method,
                 headers: {
                     'Authorization': 'Bearer ' + key,

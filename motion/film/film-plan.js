@@ -349,7 +349,7 @@
         const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
         if (cfg.SUPABASE_ANON_KEY) headers.apikey = cfg.SUPABASE_ANON_KEY;
 
-        const res = await fetch(base + '/v1/chat/completions', {
+        const res = await fetch(base + '/v1/motion', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({
@@ -366,12 +366,30 @@
         if (!res.ok) {
             let body = '';
             try { body = await res.text(); } catch (e) { /* corps absent */ }
+            if (res.status === 429) {
+                throw new Error('Quota vidéo atteint : réessaie demain (3 par jour).');
+            }
             throw new Error('HTTP ' + res.status + ' — ' + body.slice(0, 160));
         }
+        /* Restant motion (en-tête passerelle, v3.33). */
+        try {
+            const rem = res.headers && typeof res.headers.get === 'function'
+                ? res.headers.get('x-lsv-quota-motion') : null;
+            if (rem != null && rem !== '' && !isNaN(Number(rem)) && Number(rem) >= 0) {
+                const ev = new CustomEvent('motion_quota', { detail: { remaining: Number(rem) } });
+                window.dispatchEvent(ev);
+            }
+        } catch (e) { /* best-effort */ }
         const data = await res.json();
         const content = data && data.choices && data.choices[0] &&
             data.choices[0].message && data.choices[0].message.content;
-        const film = normalizeFilm(extractFilmJSON(content));
+        let film = normalizeFilm(extractFilmJSON(content));
+        /* Cible scènes (v3.33) : le modèle peut dériver → trim à la cible. */
+        const target = Number(opts && opts.scenes) > 0
+            ? Math.min(12, Math.round(Number(opts.scenes))) : 0;
+        if (target && film.scenes.length > target) {
+            film.scenes = film.scenes.slice(0, target);
+        }
         return film;
     }
 

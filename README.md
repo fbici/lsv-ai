@@ -3045,6 +3045,67 @@ temps réel conservés).
 
 ---
 
+### 2.55 LSV Motion Studio — v3.33.0 : quota 3 vidéos/jour, films enregistrés, chargement & UX
+
+Réponse aux 5 points de la capture : visuel, storyboard pendant la
+génération, sélecteur de scènes, quota serveur réel, bibliothèque de
+vidéos.
+
+- **Quota Motion 3/jour (serveur, anti-contournement)** :
+  `FilmPlan.generate` poste désormais sur **`/v1/motion`** (classé
+  `motion` par `classifyRequest`, `requestUnits = 1`) ; la passerelle
+  **réécrit le chemin amont** vers `/v1/chat/completions` (le corps est un
+  corps chat, Agnes n'expose pas `/v1/motion`) — `core.mjs` :
+  `upPath = path.startsWith('/v1/motion') ? '/v1/chat/completions' : path`.
+  En-tête `x-lsv-quota-motion` déjà exposé par `quotaHeaders` ; 429 →
+  message FR dédié « Quota vidéo atteint : réessaie demain (3 par jour). » ;
+  le restant est re-dispatché en `CustomEvent('motion_quota')`.
+  Migration **`supabase/upgrade-quota-motion-3.sql`** (idempotent : ne
+  passe `'0'` → `'3'` que si la valeur est encore le défaut ; un réglage
+  admin personnalisé est préservé). Champs images de scène : inchangé
+  (quota images 20/jour en parallèle, repli décor si épuisé).
+- **Bibliothèque « Mes vidéos »** (`motion/storage/film-library.js`,
+  clé `lsv4_motion_films`, max 20) : après chaque génération réussie, le
+  film est sauvegardé (champs DOM `img/iconImg/accentImg` stripés ;
+  `imageUrl`, `iconData`, `blobKey`, `audioDuration` conservés).
+  Sélecteur **« Mes vidéos… »** dans le menu topbar (à côté de « Mes
+  projets… ») : rechargement via **`FilmAssets.hydrate`** —
+  **zéro appel** `ImageService`/`VoiceService` (reprise des images déjà
+  générées + blobs audio IndexedDB), donc **aucun quota reconsommé** ;
+  réexport avec le bouton « Exporter la vidéo » existant.
+- **Chargement propre** : dès le clic « Générer la vidéo », le storyboard
+  SVG est masqué (`.mo-loading` sur le stage) et un overlay centré
+  (spinner doré + étape : plan → médias → construction) apparaît — hors
+  `#stage` (dans `.mo-stage-wrap`) pour survivre au montage du film ;
+  retiré au succès (`.mo-film-on` prend le relais) ou à l'échec
+  (storyboard restauré).
+- **Sélecteur Scènes** : options **0 (auto), 2, 4, 6, 8, 10, 12** ;
+  `generateVideo` transmet `{ scenes }` à `FilmPlan.generate`
+  (`promptFor` demande « N scènes (exactement) », `normalizeFilm` trim si
+  le modèle dérive).
+- **Admin** : colonne **Motion** + KPI dans la table Limites
+  (`renderUsage` agrège déjà `kind='motion'`).
+- **Corrections visuelles** : titre de carte en `flex-wrap` + outils
+  scènes repliés (les boutons ajouter/monter/descendre/supprimer ne
+  débordent plus sous le bouton de repli) ; selects en
+  `color-scheme: dark` + options survol doré (fin du survol bleu
+  système).
+- **Tests** : `motion.test.js` **587 → 611** (§20 : options scènes,
+  transmission `scenes`, état chargement succès/échec, FilmLibrary
+  roundtrip strip DOM, hydrate sans ImageService, CSS, endpoint/migration
+  en source) ; `gateway.test.mjs` **321 → 331** (§30 : classify motion,
+  quota 3 puis 429, compteur kind `motion` pas `chat`, en-tête restant,
+  réécriture amont, reset lendemain) ; admin inchangé (199).
+
+**Vérifié** : `npm test` **2067/2067** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **611**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : exécuter `supabase/upgrade-quota-motion-3.sql` dans
+l'éditeur SQL · `supabase functions deploy lsv-gateway` (réécriture) ·
+redéployer Pages.
+
+---
+
 ## 3. Installation locale
 
 ```bash

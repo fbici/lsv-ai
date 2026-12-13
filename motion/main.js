@@ -344,6 +344,61 @@
         if (current) sel.value = current;
     }
 
+    /* ── Bibliothèque « Mes vidéos » (v3.33) ────────────────────────────── */
+    function refreshFilmsSelect() {
+        const sel = document.getElementById('mo-films');
+        if (!sel || !M.FilmLibrary) return;
+        const current = sel.value;
+        sel.innerHTML = '';
+        const base = document.createElement('option');
+        base.value = '';
+        base.textContent = 'Mes vidéos…';
+        sel.appendChild(base);
+        M.FilmLibrary.list().forEach(f => {
+            const o = document.createElement('option');
+            o.value = f.id;
+            o.textContent = f.titre + ' (' + f.scenes + ' s)';
+            sel.appendChild(o);
+        });
+        if (current) sel.value = current;
+    }
+
+    /* Recharge un film enregistré : hydratation SEULE (zéro quota), puis
+       montage du lecteur. Le bouton « Exporter la vidéo » existant s'applique. */
+    async function openFilm(id) {
+        if (!M.FilmLibrary || !M.FilmAssets || !M.FilmPlayer) return false;
+        const film = M.FilmLibrary.load(id);
+        if (!film) {
+            log('Vidéo introuvable dans la bibliothèque.', 'error');
+            return false;
+        }
+        try {
+            cancelCountdown();
+            destroyFilm(true);
+            setLoading(true, 'Restauration de la vidéo…');
+            await M.FilmAssets.hydrate(film, { log: log });
+            const player = M.FilmPlayer.create(film, {});
+            state.film = player;
+            state.filmSceneIndex = -1;
+            wireFilm(player);
+            const close = document.getElementById('mo-film-close');
+            if (close) close.hidden = false;
+            const label = document.getElementById('mo-stage-label');
+            if (label) label.textContent = 'Film · ' + (film.titre || '');
+            const dims = document.getElementById('mo-stage-dims');
+            if (dims) dims.textContent = '1080×1920 · ' + film.scenes.length + ' scène(s)';
+            setLoading(false);
+            log('Vidéo restaurée : « ' + (film.titre || '') + ' » (sans quota).', 'ok');
+            player.play();
+            syncTransport();
+            return true;
+        } catch (e) {
+            setLoading(false);
+            setError(e);
+            return false;
+        }
+    }
+
     function saveProject() {
         if (!state.plan) return false;
         const v = M.Schema.validatePlan(state.plan);
@@ -443,12 +498,16 @@
     function wireTopbar() {
         const save = document.getElementById('mo-save');
         const sel = document.getElementById('mo-projects');
+        const filmsSel = document.getElementById('mo-films');
         const exp = document.getElementById('mo-export');
         const expVid = document.getElementById('mo-export-video');
         const imp = document.getElementById('mo-import');
         if (save) save.addEventListener('click', saveProject);
         if (sel) sel.addEventListener('change', () => {
             if (sel.value) openProject(sel.value);
+        });
+        if (filmsSel) filmsSel.addEventListener('change', () => {
+            if (filmsSel.value) openFilm(filmsSel.value);
         });
         if (exp) exp.addEventListener('click', exportProject);
         if (expVid) expVid.addEventListener('click', videoExport);
@@ -468,6 +527,7 @@
             reader.readAsText(file);
         });
         refreshProjectsSelect();
+        refreshFilmsSelect();
     }
 
     /* Rend TOUTES les scènes en emplacements empilés (une seule visible). */
@@ -1096,6 +1156,16 @@
        Étapes : plan de film IA (passerelle) → préparation des médias
        (icônes, images Agnes, voix) → construction DOM 1080×1920 → animation
        GSAP → lecture automatique. L'export fichier reste MediaRecorder. */
+    /* ── État de chargement vidéo (v3.33) ─────────────────────────────────── */
+    function setLoading(on, text) {
+        const stage = document.getElementById('mo-stage');
+        const ov = document.getElementById('mo-loading-overlay');
+        const tx = document.getElementById('mo-loading-text');
+        if (stage) stage.classList.toggle('mo-loading', !!on);
+        if (ov) { if (on) ov.removeAttribute('hidden'); else ov.setAttribute('hidden', ''); }
+        if (tx && on && text) tx.textContent = text;
+    }
+
     async function generateVideo() {
         const btn = document.getElementById('mo-generate-video');
         const ideaEl = document.getElementById('mo-idea');
@@ -1116,16 +1186,31 @@
         if (btn) btn.disabled = true;
         const done = (msg, kind) => {
             if (btn) btn.disabled = false;
+            setLoading(false);
             if (msg) log(msg, kind);
         };
         try {
             cancelCountdown();
             destroyFilm(true);
+            /* Storyboard masqué + overlay : jamais l'image « bizarre »
+               pendant le réseau (génération + médias = plusieurs secondes). */
+            setLoading(true, 'Plan vidéo (IA)…');
+            const scenesSel = document.getElementById('mo-scenes');
+            const scenesTarget = Number(scenesSel && scenesSel.value) || 0;
             log('Plan vidéo (IA)…');
-            const film = await M.FilmPlan.generate(subject, {});
+            const film = await M.FilmPlan.generate(subject, { scenes: scenesTarget });
+            setLoading(true, 'Préparation des médias (images, voix, icônes)…');
             log('Préparation des médias (images, voix, icônes)…');
             await M.FilmAssets.prepare(film, { log: log });
+            setLoading(true, 'Construction du film…');
             log('Construction du film…');
+            /* Bibliothèque locale : réexport possible sans reconsommer de quota. */
+            try {
+                if (M.FilmLibrary && typeof M.FilmLibrary.save === 'function') {
+                    M.FilmLibrary.save(film);
+                    refreshFilmsSelect();
+                }
+            } catch (e) { /* best-effort : la lecture reste possible */ }
             const player = M.FilmPlayer.create(film, {});
             state.film = player;
             state.filmSceneIndex = -1;
@@ -1333,7 +1418,8 @@
         saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
         renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track,
         generateVideo, wireGenerateVideo, applyVoicePick,
-        activeTl, destroyFilm, wireFilm
+        activeTl, destroyFilm, wireFilm,
+        refreshFilmsSelect, openFilm, setLoading
     };
 
     if (document.readyState === 'loading') {

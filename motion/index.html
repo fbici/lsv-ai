@@ -65,6 +65,9 @@
                 <select id="mo-projects" class="mo-projects" aria-label="Projets enregistrés">
                     <option value="">Mes projets…</option>
                 </select>
+                <select id="mo-films" class="mo-projects" aria-label="Vidéos générées">
+                    <option value="">Mes vidéos…</option>
+                </select>
                 <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-export"
                     title="Exporter le plan en JSON">
                     <span class="ms">download</span> Exporter
@@ -138,9 +141,11 @@
                         <span>Scènes</span>
                         <select id="mo-scenes">
                             <option value="0" selected>Automatique (3-6)</option>
+                            <option value="2">2 scènes</option>
                             <option value="4">4 scènes</option>
                             <option value="6">6 scènes</option>
                             <option value="8">8 scènes</option>
+                            <option value="10">10 scènes</option>
                             <option value="12">12 scènes</option>
                         </select>
                     </label>
@@ -179,9 +184,18 @@
 
         <!-- ── Scène ────────────────────────────────────────────────── -->
         <section class="mo-panel mo-panel-stage">
-            <div class="mo-stage" id="mo-stage">
-                <div class="mo-sub-overlay" id="mo-sub-overlay" hidden
-                    aria-live="polite"></div>
+            <div class="mo-stage-wrap">
+                <div class="mo-stage" id="mo-stage">
+                    <div class="mo-sub-overlay" id="mo-sub-overlay" hidden
+                        aria-live="polite"></div>
+                </div>
+                <!-- Hors #stage : le montage film / buildSlots rafraîchit
+                     le stage, l'overlay de chargement doit survivre (v3.33). -->
+                <div class="mo-loading-overlay" id="mo-loading-overlay" hidden
+                    role="status" aria-live="polite">
+                    <div class="mo-loading-spin" aria-hidden="true"></div>
+                    <div class="mo-loading-text" id="mo-loading-text">Génération en cours…</div>
+                </div>
             </div>
             <div class="mo-stage-bar">
                 <span class="mo-stage-label" id="mo-stage-label">Aucune scène</span>
@@ -320,6 +334,7 @@
     <script src="./core/history-manager.js"></script>
     <script src="./storage/idb.js"></script>
     <script src="./storage/project-storage.js"></script>
+    <script src="./storage/film-library.js"></script>
     <script src="./ui/scenes-panel.js"></script>
     <script src="./ui/properties-panel.js"></script>
     <script src="./ui/characters-panel.js"></script>

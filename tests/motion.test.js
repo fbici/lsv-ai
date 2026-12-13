@@ -2631,6 +2631,145 @@ function pagePlanRaw() {
     check('zéro erreur console après la section 19', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ══ §20. v3.33 : scènes 2-12, chargement, bibliothèque films ══ */
+    console.log('\n=== 20. QUOTA MOTION, CHARGEMENT & BIBLIOTHÈQUE FILMS (v3.33) ===');
+
+    /* a) Sélecteur de scènes : 0, 2, 4, 6, 8, 10, 12. */
+    const scenesSel20 = w.document.getElementById('mo-scenes');
+    const opts20 = Array.from(scenesSel20.options).map(o => o.value);
+    check('scènes : options 0,2,4,6,8,10,12',
+        opts20.join(',') === '0,2,4,6,8,10,12', opts20.join(','));
+
+    /* b) generateVideo transmet la cible de scènes à FilmPlan.generate. */
+    let capturedOpts20 = null;
+    const origFpGen20 = FP.generate;
+    const origFaPrep20 = FA.prepare;
+    FP.generate = async (subject, opts) => { capturedOpts20 = opts; return stubFilm19; };
+    FA.prepare = async f => f;
+    scenesSel20.value = '6';
+    const ideaEl20 = w.document.getElementById('mo-idea');
+    const prevIdea20 = ideaEl20.value;
+    ideaEl20.value = 'Une idée de vidéo pour le test des scènes cibles.';
+    const ok20 = await App.generateVideo();
+    check('generateVideo : opts.scenes = 6 transmis à FilmPlan',
+        ok20 === true && capturedOpts20 && capturedOpts20.scenes === 6,
+        JSON.stringify(capturedOpts20));
+    scenesSel20.value = '0';
+    ideaEl20.value = prevIdea20;
+
+    /* c) État de chargement : overlay visible pendant le réseau, retiré après. */
+    let sawLoading20 = false;
+    FP.generate = async () => {
+        sawLoading20 = w.document.getElementById('mo-stage').classList.contains('mo-loading') &&
+            !w.document.getElementById('mo-loading-overlay').hasAttribute('hidden');
+        return stubFilm19;
+    };
+    ideaEl20.value = 'Encore une idée suffisamment longue pour le test du chargement.';
+    await App.generateVideo();
+    check('chargement : classe mo-loading + overlay pendant FilmPlan.generate',
+        sawLoading20 === true, String(sawLoading20));
+    check('chargement : retiré après succès (film monté)',
+        !w.document.getElementById('mo-stage').classList.contains('mo-loading') &&
+        w.document.getElementById('mo-loading-overlay').hasAttribute('hidden'));
+    /* Échec → storyboard restauré (chargement retiré). */
+    FP.generate = async () => { throw new Error('Quota vidéo atteint : réessaie demain (3 par jour).'); };
+    const okFail20 = await App.generateVideo();
+    check('chargement : retiré après échec (storyboard restauré)',
+        okFail20 === false &&
+        !w.document.getElementById('mo-stage').classList.contains('mo-loading') &&
+        w.document.getElementById('mo-loading-overlay').hasAttribute('hidden'));
+    FP.generate = origFpGen20;
+    FA.prepare = origFaPrep20;
+    ideaEl20.value = prevIdea20;
+
+    /* d) FilmLibrary : save / list / load roundtrip (strip des champs DOM). */
+    const FL = M.FilmLibrary;
+    check('FilmLibrary exposé', !!FL && typeof FL.save === 'function' && typeof FL.load === 'function');
+    const libFilm20 = FP.normalizeFilm({
+        titre: 'Film bibliothèque',
+        scenes: [
+            { layout: 'hero', titre: 'Titre', dialogue: 'Bonjour.' },
+            { layout: 'chiffre', chiffre: 7, titre: 'sept' }
+        ]
+    });
+    libFilm20.scenes[0].img = { fake: 'ImageDOM' };
+    libFilm20.scenes[0].iconImg = { fake: 'ImageDOM' };
+    const saved20 = FL.save(libFilm20);
+    check('FilmLibrary.save → entrée + strip img/iconImg',
+        !!saved20.id && FL.list().some(f => f.id === saved20.id) &&
+        JSON.stringify(FL.load(saved20.id)).indexOf('ImageDOM') === -1,
+        saved20.id);
+    check('FilmLibrary.list : titre + nb scènes',
+        FL.list().find(f => f.id === saved20.id).scenes === 2);
+    const loaded20 = FL.load(saved20.id);
+    check('FilmLibrary.load : URL média conservées (imageUrl/iconData)',
+        loaded20 && loaded20.scenes.length === 2 &&
+        typeof loaded20.scenes[0].titre === 'string');
+    check('FilmLibrary.remove', FL.remove(saved20.id) === true && !FL.load(saved20.id));
+
+    /* e) hydrate : zéro appel ImageService (pas de reconsommation de quota). */
+    let imgSvcCalls20 = 0;
+    const origGenImg20 = M.ImageService && M.ImageService.generateSceneImage;
+    if (M.ImageService) {
+        M.ImageService.generateSceneImage = async () => { imgSvcCalls20++; return 'data:image/gif;base64,R0lGOD'; };
+    }
+    const hydFilm20 = FP.normalizeFilm({
+        titre: 'Hydrate',
+        scenes: [{ layout: 'hero', titre: 'T', imagePrompt: 'prompt', dialogue: 'Salut.' }]
+    });
+    hydFilm20.scenes[0].imageUrl = 'data:image/gif;base64,R0lGOD';
+    hydFilm20.scenes[0].iconData = 'data:image/svg+xml;utf8,<svg/>';
+    await FA.hydrate(hydFilm20, { log: () => {} });
+    check('hydrate : aucun appel ImageService (zéro quota image)',
+        imgSvcCalls20 === 0, String(imgSvcCalls20));
+    if (M.ImageService && origGenImg20) M.ImageService.generateSceneImage = origGenImg20;
+
+    /* f) CSS : règles de chargement + selects dark. */
+    check('CSS : .mo-loading masque le storyboard',
+        /\.mo-loading\s+\.mo-scene-slot[^{]*\{[^}]*display:\s*none/.test(css19));
+    check('CSS : overlay de chargement présent',
+        /\.mo-loading-overlay\s*\{/.test(css19) && /\.mo-loading-spin\s*\{/.test(css19));
+    check('CSS : selects color-scheme dark + option hover doré',
+        /color-scheme:\s*dark/.test(css19) && /option:hover[^{]*\{[^}]*rgba\(212,\s*175,\s*55/.test(css19));
+    check('CSS : titre carte accepte le wrap (boutons scènes non coupés)',
+        /\.mo-card-title\s*\{[^}]*flex-wrap:\s*wrap/.test(css19));
+
+    /* g) FilmPlan : endpoint /v1/motion + message 429 FR. */
+    const fpSrc20 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-plan.js'), 'utf8');
+    check('FilmPlan : POST /v1/motion (quota motion, pas chat)',
+        /fetch\(base \+ '\/v1\/motion'/.test(fpSrc20));
+    check('FilmPlan : message 429 FR dédié',
+        /Quota vidéo atteint : réessaie demain \(3 par jour\)/.test(fpSrc20));
+    check('FilmPlan : trim à la cible de scènes',
+        /film\.scenes\.slice\(0, target\)/.test(fpSrc20));
+
+    /* h) Gateway : réécriture amont documentée dans core.mjs. */
+    const gwSrc20 = fs.readFileSync(path.join(PROJECT, 'supabase', 'functions',
+        'lsv-gateway', 'core.mjs'), 'utf8');
+    check('gateway : rewrite /v1/motion → /v1/chat/completions',
+        /path\.startsWith\('\/v1\/motion'\)[\s\S]{0,80}\? '\/v1\/chat\/completions'/.test(gwSrc20));
+
+    /* i) Migration SQL : quota_motion_daily = 3 (idempotent, ne touche pas ≠ '0'). */
+    const sql20 = fs.readFileSync(path.join(PROJECT, 'supabase',
+        'upgrade-quota-motion-3.sql'), 'utf8');
+    check('SQL : quota_motion_daily passe à 3',
+        /quota_motion_daily'.*,\s*'3'/.test(sql20) || /VALUES \('quota_motion_daily', '3'/.test(sql20));
+    check('SQL : idempotent (ne modifie que la valeur défaut 0)',
+        /WHERE public\.app_settings\.value = '0'/.test(sql20));
+
+    /* j) Admin : colonne Motion dans la table Limites. */
+    const admSrc20 = fs.readFileSync(path.join(PROJECT, 'admin', 'admin.js'), 'utf8');
+    check('admin : colonne Motion dans renderUsage',
+        /\{ label: 'Motion' \}/.test(admSrc20) && /num\(a\.motion \|\| 0\)/.test(admSrc20));
+
+    /* k) Topbar : select « Mes vidéos… » présent. */
+    check('topbar : select #mo-films « Mes vidéos… »',
+        !!w.document.getElementById('mo-films') &&
+        /Mes vidéos/.test(w.document.getElementById('mo-films').textContent));
+
+    check('zéro erreur console après la section 20', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +

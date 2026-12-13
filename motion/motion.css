@@ -294,6 +294,9 @@ html, body {
     margin-left: auto;
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
     gap: 0.5rem;
 }
 /* Groupe replié : seul le titre reste visible. */
@@ -329,6 +332,8 @@ html, body {
 .mo-card-title {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
     gap: 0.5rem;
     font-family: 'Playfair Display', Georgia, serif;
     font-weight: 600;
@@ -356,6 +361,7 @@ textarea, select {
 select {
     appearance: none;
     -webkit-appearance: none;
+    color-scheme: dark;
     background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23D4AF37' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
     background-repeat: no-repeat;
     background-position: right 0.7rem center;
@@ -364,6 +370,10 @@ select {
 }
 select:hover { border-color: rgba(212, 175, 55, 0.5); }
 option { background: var(--mo-panel); color: #FFFFFF; }
+option:hover, option:focus, option:checked {
+    background: rgba(212, 175, 55, 0.28);
+    color: #FFFFFF;
+}
 textarea:focus, select:focus {
     outline: none;
     border-color: var(--mo-gold);
@@ -516,6 +526,9 @@ a:focus-visible,
 
 /* ── Scène ────────────────────────────────────────────────────────────── */
 .mo-panel-stage { position: sticky; top: 74px; align-self: start; }
+/* Conteneur relatif : l'overlay de chargement couvre le stage sans
+   vivre DEDANS (buildSlots/film-player rafraîchissent le stage). */
+.mo-stage-wrap { position: relative; min-width: 0; }
 
 .mo-stage {
     background:
@@ -662,6 +675,48 @@ a:focus-visible,
 }
 .mo-film-on .mo-scene-slot,
 .mo-film-on .mo-sub-overlay { display: none !important; }
+
+/* ── État de chargement vidéo (v3.33) ───────────────────────────────────
+   Pendant generateVideo : storyboard SVG masqué + overlay centré
+   (spinner doré + étape en cours). Retiré au succès (le film prend le
+   relais via .mo-film-on) ou en échec (storyboard restauré). */
+.mo-loading .mo-scene-slot,
+.mo-loading .mo-sub-overlay { display: none !important; }
+.mo-loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.9rem;
+    background: rgba(10, 10, 14, 0.82);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border-radius: inherit;
+    pointer-events: none;
+}
+.mo-loading-overlay[hidden] { display: none; }
+.mo-loading-spin {
+    width: 42px;
+    height: 42px;
+    border: 3px solid rgba(212, 175, 55, 0.25);
+    border-top-color: var(--mo-gold);
+    border-radius: 50%;
+    animation: mo-spin 0.85s linear infinite;
+}
+.mo-loading-text {
+    font-size: 0.85rem;
+    color: rgba(255, 255, 255, 0.85);
+    letter-spacing: 0.04em;
+    text-align: center;
+    padding: 0 1rem;
+}
+@keyframes mo-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .mo-loading-spin { animation-duration: 2s; }
+}
 
 .mo-film-layer {
     position: absolute;
@@ -1064,9 +1119,9 @@ input[type="checkbox"]:checked::after {
 .mo-projects:hover { border-color: rgba(212, 175, 55, 0.5); }
 .mo-projects:focus { outline: none; border-color: var(--mo-gold); box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.16); }
 
-.mo-scene-tools { display: inline-flex; gap: 0.3rem; margin-left: auto; }
-.mo-scene-tools .mo-tbtn { width: 30px; height: 28px; }
-.mo-scene-tools .mo-tbtn .ms { font-size: 17px; color: var(--mo-gold); }
+.mo-scene-tools { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: 0; }
+.mo-scene-tools .mo-tbtn { width: 28px; height: 26px; }
+.mo-scene-tools .mo-tbtn .ms { font-size: 16px; color: var(--mo-gold); }
 
 .mo-timeline {
     position: relative;

@@ -1733,6 +1733,38 @@ async function run() {
     check('le vrai statut amont reste lisible côté client',
         er29.headers.get('x-lsv-upstream-status') === '401', er29.headers.get('x-lsv-upstream-status'));
 
+    console.log('\n=== 30. QUOTA MOTION 3/JOUR + RÉÉCRITURE /v1/mOTION (v3.33) ===');
+    check('classify motion', classifyRequest('/v1/motion', 'POST') === 'motion');
+    check('classify motion chat-completions', classifyRequest('/v1/motion/chat', 'POST') === 'motion');
+    check('requestUnits motion = 1', requestUnits('motion', '{}') === 1);
+    const db30 = makeDb({ quota_motion_daily: '3' });
+    const h30 = quotaHarness(db30, ADA);
+    const mm = () => makeReq(GW + '/v1/motion', {
+        method: 'POST',
+        headers: { 'authorization': 'Bearer ' + ADA.jwt, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'agnes-2.5-flash', messages: [] })
+    });
+    const m1 = await h30.handle(mm());
+    const m2 = await h30.handle(mm());
+    const m3 = await h30.handle(mm());
+    const rM4 = await h30.handle(mm());
+    const bM4 = await rM4.json();
+    check('motion 1-3 acceptées (quota 3)', m1.status === 200 && m2.status === 200 && m3.status === 200,
+        [m1.status, m2.status, m3.status].join('/'));
+    check('4e motion refusée = 429', rM4.status === 429, rM4.status);
+    check('compteur motion = 3 (kind motion, pas chat)',
+        db30.counters[ADA.id + ':' + h30.day() + ':motion'] === 3,
+        JSON.stringify(db30.counters));
+    check('en-tête x-lsv-quota-motion exposé', m1.headers.get('x-lsv-quota-motion') === '2',
+        String(m1.headers.get('x-lsv-quota-motion')));
+    check('réécriture amont : /v1/motion → /v1/chat/completions',
+        h30.up[0] === UP + '/v1/chat/completions', h30.up[0]);
+    check('le quota chat n\'est PAS touché',
+        !db30.counters[ADA.id + ':' + h30.day() + ':chat'], JSON.stringify(db30.counters));
+    /* Jour suivant : le quota motion repart à 3. */
+    h30.advance(24 * 3600 * 1000);
+    check('quota motion réinitialisé le lendemain', (await h30.handle(mm())).status === 200);
+
     const failed = results.filter(r => !r.ok);
     console.log('\n════════════════════════════════');
     console.log((results.length - failed.length) + '/' + results.length + ' tests gateway OK');
