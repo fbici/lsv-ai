@@ -3106,6 +3106,80 @@ redéployer Pages.
 
 ---
 
+### 2.56 LSV Motion Studio — v3.34.0 : export honnête, scènes respectées, storyboard propre, Propriétés « Idées », rendu lisible, voix FR
+
+Réponse aux 6 points signalés après la v3.33.0 (fichier de 184 Ko,
+scènes non respectées, storyboard bizarre, panneau de réglages qui gâche
+le design, rendu/sous-titres, voix « bizarre du navigateur »).
+
+- **Export réellement lisible (le 184 Ko du passé)** :
+  `captureStream(0)` + `requestFrame()` après **chaque dessin réussi** —
+  la capture suit le dessin, pas les étapes de rendu de la page (repli
+  `captureStream(fps)` si `requestFrame` absent) ; les échecs de dessin
+  ne sont plus avalés en silence (`framesFailed` journalisé) ;
+  `recorder.onerror` propage une erreur au lieu de `resolve()` muet ;
+  `audioBitsPerSecond: 128000` explicite. **Garde-fous d'honnêteté** :
+  export lancé avec l'onglet masqué → refus (`visibilityState === 'hidden'`,
+  pas de faux positif jsdom `prerender`) ; ticks sautés en arrière-plan ;
+  **zéro frame capturée ou fichier dérisoire (`< max(50 Ko, 8 Ko/s)`) →
+  erreur FR** demandant de garder l'onglet visible, jamais un faux
+  succès ; durée renvoyée = frames réellement encodées (`frames / fps`).
+  `film-canvas.js` : `clearRect` **avant** tout retour prématuré (un
+  film/scène manquant laisse un canvas peint, jamais transparent).
+- **Nombre de scènes respecté (les 2 pipelines)** : `Director.normalize`
+  tronque à `scenesTarget` (10 → 6, ids/nombres resequencés) et signale
+  honnêtement un modèle en dessous de la cible (jamais de scène
+  artificielle) ; `FilmPlan` : `max_tokens` **4000 → 6000** (JSON de 12
+  scènes non tronqué) + avertissement FR sous-cible.
+- **Storyboard SVG propre après génération du plan IA** :
+  `generate()` (plan) pilote désormais l'overlay de chargement
+  (`setLoading(true, 'Plan (IA)…')`) comme la vidéo ; coordonnées des
+  éléments **projectées sur le cadre réel** (fin du 1080×1920 codé en
+  dur en 16:9) ; `kind:'decor'` ignoré (le fond de scène le peint déjà —
+  fin des boîtes grises « city-day ») ; clés de composant inconnues
+  ignorées ; texte placeholder « libre » jamais affiché ; vignette
+  `.mo-stage::after` en `z-index: 0` + slots en `1` (le storyboard
+  n'est plus assombri).
+- **Panneau Propriétés → vue « Idées de la scène »** : badge durée
+  (« calé sur l'audio » si `durationSource='audio'`), narration
+  éditable, **direction visuelle** et **prompt d'image** en lecture,
+  résumé éléments/sons, répliques éditables ; les réglages techniques
+  (titre, durée, décor, transitions, couche X/Y/échelle/opacité) partent
+  dans **« Réglages avancés »** replié (déplié auto si couche
+  sélectionnée). Correctifs : édition de durée → `durationSource =
+  'manual'` (fin du « ça revient tout seul ») ; changement de décor
+  **préserve l'image générée** (`imageSrc`/prompt) ; carte dépliée au
+  `setPlan`.
+- **Rendu : images visibles + sous-titres lisibles** (les visuels
+  portent des textes incrustés) : voile uniforme 42 % → **16 %** +
+  dégradés haut (titre/HUD) et bas (sous-titres) uniquement ;
+  sous-titres canvas avec **ombre portée** ; bandeau DOM
+  `.mo-film-subs` pleine largeur en dégradé (image visible au centre),
+  `:empty` masqué (pas de bande fantôme) ; export `_drawCue` idem.
+- **Voix navigateur améliorée** : `speak()` choisit **explicitement une
+  voix FR** (`pickBrowserVoice` : locale + par défaut, repli `fr-*`) au
+  lieu de la voix système souvent anglaise ; **repli visible** : cause
+  conservée (`track.ttsFallback`), statut honnête « Voix navigateur
+  (repli : …) » au lieu du faux « Piper TTS », badge « · voix
+  navigateur » sur les concernées. (Piper reste le fournisseur par
+  défaut ; TTS serveur hors périmètre.)
+- **Tests** : `motion.test.js` **611 → 653** (§21 : capture/pieds
+  d'export, garde-fous onglet/fichier vide, trim Director 10→6,
+  max_tokens, overlay plan IA, éléments storyboard (décor/inconnu/
+  « libre »/coordonnées 16:9), vue Idées + décor qui préserve l'image +
+  durée manuelle + avancés repliés, voile 16 %/dégradés/ombre,
+  CSS vignette/bandeau, voix FR `pickBrowserVoice`/`speak`, statut
+  honnête).
+
+**Vérifié** : `npm test` **2109/2109** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **653**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (tout est côté client ; rappel :
+`upgrade-quota-motion-3.sql` + `deploy lsv-gateway` restent à faire pour
+la v3.33.0).
+
+---
+
 ## 3. Installation locale
 
 ```bash

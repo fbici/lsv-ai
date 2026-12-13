@@ -398,7 +398,32 @@
 
     /* ── Voix navigateur : lecture live (aperçu) ───────────────────────────
        La Web Speech API ne produit aucun fichier : speak() sert à l'écoute
-       d'une piste `tts:'browser'` (le bouton Écouter, l'aperçu). */
+       d'une piste `tts:'browser'` (le bouton Écouter, l'aperçu).
+       v3.34 : on CHOISIT explicitement une voix FR (sans ça, la voix
+       système par défaut est souvent anglaise → « voix bizarre »). */
+    function pickBrowserVoice(lang) {
+        try {
+            const s = window.speechSynthesis;
+            if (!s || typeof s.getVoices !== 'function') return null;
+            const vs = s.getVoices() || [];
+            if (!vs.length) return null;
+            const want = String(lang || 'fr');
+            const isWanted = v => {
+                const l = String((v && v.lang) || '').replace('_', '-');
+                return l.toLowerCase().indexOf(want.toLowerCase() + '-') === 0 ||
+                    l.toLowerCase() === want.toLowerCase();
+            };
+            const pool = vs.filter(isWanted);
+            if (!pool.length) return null;
+            return pool.find(v => v.localService && v.default) ||
+                pool.find(v => v.localService) ||
+                pool.find(v => v.default) ||
+                pool[0];
+        } catch (e) {
+            return null;
+        }
+    }
+
     function speak(text) {
         const s = window.speechSynthesis;
         const U = window.SpeechSynthesisUtterance;
@@ -409,6 +434,8 @@
             if (typeof s.cancel === 'function') s.cancel();
             const u = new U(t);
             u.lang = 'fr-FR';
+            const v = pickBrowserVoice('fr');
+            if (v) u.voice = v;
             s.speak(u);
             return true;
         } catch (e) {
@@ -442,6 +469,7 @@
         VOICES, providers,
         available, generate, register, useProvider, listProviders,
         resolveVoice, measureDuration, wavDurationSeconds, blobToBuffer,
-        play, stop, speak, stopSpeak, trackText, estimateBrowserDuration
+        play, stop, speak, stopSpeak, trackText, estimateBrowserDuration,
+        pickBrowserVoice
     };
 })();

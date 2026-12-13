@@ -359,7 +359,9 @@
                     { role: 'user', content: promptFor(text, opts) }
                 ],
                 temperature: 0.7,
-                max_tokens: 4000,
+                /* v3.34 : 4000 tronquait les plans denses (12 scènes) →
+                   JSON coupé, scènes manquantes. 6000 = marge ~12 scènes. */
+                max_tokens: 6000,
                 response_format: { type: 'json_object' }
             })
         });
@@ -384,11 +386,16 @@
         const content = data && data.choices && data.choices[0] &&
             data.choices[0].message && data.choices[0].message.content;
         let film = normalizeFilm(extractFilmJSON(content));
-        /* Cible scènes (v3.33) : le modèle peut dériver → trim à la cible. */
+        /* Cible scènes (v3.33, renforcée v3.34) : le modèle peut dériver →
+           trim à la cible ; s'il en renvoie MOINS, on le signale honnêtement
+           (jamais de scène artificielle). */
         const target = Number(opts && opts.scenes) > 0
             ? Math.min(12, Math.round(Number(opts.scenes))) : 0;
         if (target && film.scenes.length > target) {
             film.scenes = film.scenes.slice(0, target);
+        } else if (target && film.scenes.length < target) {
+            console.warn('[Motion] L’IA a renvoyé ' + film.scenes.length +
+                ' scène(s) au lieu de ' + target + ' demandées.');
         }
         return film;
     }

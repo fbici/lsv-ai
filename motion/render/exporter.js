@@ -95,6 +95,16 @@
             const err = this.preflight(plan, stage);
             if (err) return { ok: false, error: err };
             if (this._running) return { ok: false, error: 'Un export est déjà en cours.' };
+            /* Onglet réellement masqué (pas « prerender » — jsdom) : l'export
+               n'a aucune chance de capturer quoi que ce soit. */
+            if (typeof document !== 'undefined' &&
+                document.visibilityState === 'hidden') {
+                return {
+                    ok: false,
+                    error: 'Onglet en arrière-plan : l’export nécessite ' +
+                        'l’onglet visible. Reviens dessus puis réessaie.'
+                };
+            }
 
             this._running = true;
             this._cancelled = false;
@@ -119,14 +129,31 @@
                 return { ok: false, error: 'Canvas indisponible : dessin impossible.' };
             }
 
-            /* ── Flux vidéo ── */
+            /* ── Flux vidéo ──
+               v3.34 : captureStream(0) + requestFrame() après CHAQUE dessin
+               réussi — la capture suit le dessin, pas les étapes de rendu de
+               la page (gelées en arrière-plan). Repli sur captureStream(fps)
+               si requestFrame n'existe pas (anciens navigateurs). */
             let videoStream;
+            let manualFrames = false;
             try {
-                videoStream = canvas.captureStream(fps);
+                videoStream = canvas.captureStream(0);
+                const vt = videoStream.getVideoTracks()[0];
+                if (vt && typeof vt.requestFrame === 'function') manualFrames = true;
+                else { videoStream.getTracks().forEach(t => t.stop()); videoStream = canvas.captureStream(fps); }
             } catch (e) {
-                this._running = false;
-                return { ok: false, error: 'Capture du canvas impossible.' };
+                try { videoStream = canvas.captureStream(fps); }
+                catch (e2) {
+                    this._running = false;
+                    return { ok: false, error: 'Capture du canvas impossible.' };
+                }
             }
+            const pushFrame = () => {
+                if (!manualFrames) return;
+                const vt = videoStream.getVideoTracks()[0];
+                try { if (vt && typeof vt.requestFrame === 'function') vt.requestFrame(); }
+                catch (e) { /* frame suivante */ }
+            };
 
             /* ── Audio : mêmes <audio> que l'aperçu, branchés sur le mixeur
                puis sur le bus d'export (flux réel, jamais simulé) ── */
@@ -156,7 +183,8 @@
             try {
                 recorder = new MediaRecorder(stream, {
                     mimeType: caps.bestMime,
-                    videoBitsPerSecond: this.bitrateFor(res, fps, quality)
+                    videoBitsPerSecond: this.bitrateFor(res, fps, quality),
+                    audioBitsPerSecond: 128000
                 });
             } catch (e) {
                 this._cleanup(videoStream, audioTracks);
@@ -167,9 +195,14 @@
 
             const chunks = [];
             recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+            let recorderFatal = null;
             const finished = new Promise(resolve => {
                 recorder.onstop = () => resolve();
-                recorder.onerror = () => resolve();
+                recorder.onerror = () => {
+                    recorderFatal = 'L’enregistreur a rencontré une erreur. Réessaie ' +
+                        '(onglet visible, sans autre onglet en lecture).';
+                    resolve();
+                };
             });
 
             /* ── Horloge de lecture : la timeline de l'aperçu, rejouée en
@@ -225,12 +258,31 @@
             }
 
             /* Toute exception de la boucle est rattrapée : elle arrête proprement
-               l'enregistrement au lieu de tuer la boucle en silence. */
+               l'enregistrement au lieu de tuer la boucle en silence.
+               v3.34 : chaque dessin réussi est compté (framesDrawn) et pousse
+               une frame dans le flux ; les échecs ne sont plus avalés en
+               silence — journal + compteur, et un export sans aucune frame
+               est refusé (le fichier de 184 Ko du passé). */
             let fatal = null;
+            let framesDrawn = 0;
+            let framesFailed = 0;
+            let hiddenSkipped = 0;
             const tick = async () => {
                 try {
                     if (this._cancelled) { stopRecording(); return; }
                     const elapsed = (now() - t0) / 1000;
+
+                    /* Onglet en arrière-plan : le rendu navigateur est gelé et
+                       le flux ne recevrait aucune frame utile — on saute le
+                       tick (secondes hors-onglet déduites) plutôt que de
+                       produire un fichier vide. visibilityState (pas hidden) :
+                       jsdom dit « prerender », pas une page masquée réelle. */
+                    if (typeof document !== 'undefined' &&
+                        document.visibilityState === 'hidden') {
+                        hiddenSkipped += 1;
+                        timer = setTimeout(tick, interval);
+                        return;
+                    }
                     const t = Math.min(duration, elapsed);
 
                     /* Horloge de l'aperçu : seek → transitions/gestes/transport. */
@@ -245,10 +297,17 @@
                        canvas synchrone du moteur vidéo v3.32) ; sinon on
                        rasterise le SVG vivant de la scène active, puis les
                        sous-titres incrustés (dessinés dans le canvas). */
+                    let drew = false;
                     if (typeof stage.drawFrame === 'function') {
                         try {
                             await stage.drawFrame(ctx, t, res);
-                        } catch (e) { /* frame non dessinée : on continue */ }
+                            drew = true;
+                        } catch (e) {
+                            framesFailed += 1;
+                            if (framesFailed <= 3) {
+                                console.warn('[Motion] Export : cadre non dessiné', e);
+                            }
+                        }
                     } else {
                         const idx = (typeof tl.sceneAt === 'function')
                             ? tl.sceneAt(t)
@@ -257,8 +316,17 @@
                         const slot = slots[idx];
                         if (slot) {
                             try {
-                                await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
-                            } catch (e) { /* frame non dessinée : on continue */ }
+                                const ok = await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
+                                drew = ok !== false;
+                                if (!drew) framesFailed += 1;
+                            } catch (e) {
+                                framesFailed += 1;
+                                if (framesFailed <= 3) {
+                                    console.warn('[Motion] Export : cadre non dessiné', e);
+                                }
+                            }
+                        } else {
+                            framesFailed += 1;
                         }
                         if (plan.subtitles && plan.subtitles.enabled !== false &&
                             plan.subtitles.burnIn !== false) {
@@ -267,6 +335,10 @@
                             const cue = M.SVGToCanvas.cueAt(scene, local);
                             if (cue) this._drawCue(ctx, cue, res, plan.subtitles);
                         }
+                    }
+                    if (drew) {
+                        framesDrawn += 1;
+                        pushFrame();
                     }
 
                     if (onProgress) {
@@ -295,18 +367,54 @@
             this._running = false;
 
             if (fatal) return { ok: false, error: fatal };
+            if (recorderFatal) return { ok: false, error: recorderFatal };
             if (this._cancelled) return { ok: false, cancelled: true };
             if (!chunks.length) {
                 return { ok: false, error: 'Aucune donnée produite (format non supporté ?).' };
             }
             const blob = new Blob(chunks, { type: caps.bestMime.split(';')[0] });
+
+            /* ── Garde-fous d'honnêteté (v3.34) ──
+               Un export qui n'a dessiné AUCUNE frame, ou un fichier
+               dérisoire pour une longue durée, est un échec — pas un succès
+               silencieux de 184 Ko. */
+            if (framesDrawn === 0) {
+                return {
+                    ok: false,
+                    error: 'Export incomplet : aucun cadre n’a été capturé ' +
+                        '(onglet en arrière-plan ?). Garde l’onglet visible ' +
+                        'pendant toute l’exportation puis réessaie.'
+                };
+            }
+            const expectedSec = duration;
+            const minBytes = Math.max(50 * 1024, Math.round(expectedSec * 8 * 1024));
+            if (expectedSec > 10 && blob.size < minBytes) {
+                return {
+                    ok: false,
+                    error: 'Export incomplet : fichier trop petit (' +
+                        Math.round(blob.size / 1024) + ' Ko pour ' +
+                        Math.round(expectedSec) + ' s). Garde l’onglet visible ' +
+                        'puis réessaie.'
+                };
+            }
+            /* Durée réellement encodée (frames dessinées / fps) : si l'écart
+               avec la durée du plan dépasse 20 %, on le signale. */
+            const encodedSec = framesDrawn / fps;
+            const realDuration = Math.min(duration, Math.max(encodedSec, 0.1));
+            if (duration > 2 && Math.abs(encodedSec - duration) / duration > 0.2) {
+                console.warn('[Motion] Export : durée encodée ' +
+                    Math.round(encodedSec) + ' s pour un plan de ' +
+                    Math.round(duration) + ' s (' + framesFailed +
+                    ' cadres en échec, ' + hiddenSkipped + ' ticks masqués).');
+            }
             return {
                 ok: true,
                 blob: blob,
                 ext: caps.bestExt,
                 mime: caps.bestMime,
-                duration: duration,
-                label: caps.bestLabel
+                duration: realDuration,
+                label: caps.bestLabel,
+                frames: framesDrawn
             };
         },
 
@@ -411,6 +519,11 @@
                 ctx.font = font;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
+                /* Ombre portée : lisible sur image claire (l'image reste
+                   visible, le texte se détache sans boîte opaque). */
+                ctx.shadowColor = 'rgba(0,0,0,0.9)';
+                ctx.shadowBlur = Math.round(size * 0.3);
+                ctx.shadowOffsetY = Math.round(size * 0.07);
                 const metrics = typeof ctx.measureText === 'function'
                     ? ctx.measureText(text) : null;
                 const tw = metrics ? metrics.width : text.length * size * 0.55;
@@ -425,6 +538,9 @@
                 } else if (typeof ctx.fillRect === 'function') {
                     ctx.fillRect((w - boxW) / 2, bottom - boxH / 2, boxW, boxH);
                 }
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+                ctx.shadowOffsetY = 0;
                 ctx.fillStyle = subs.color || '#ffffff';
                 ctx.fillText(text, w / 2, bottom);
                 ctx.restore();

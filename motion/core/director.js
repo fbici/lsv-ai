@@ -260,6 +260,14 @@
 
         if (!scenes.length) throw new Error('Aucune scène');
 
+        /* v3.34 : la cible de scènes choisie par l'utilisateur est respectée
+           — l'IA renvoie trop ? on tronque. Trop peu ? on le signale (jamais
+           de scène artificielle, le plan reste honnête). */
+        if (d.scenesTarget > 0 && scenes.length > d.scenesTarget) {
+            scenes.length = d.scenesTarget;
+            scenes.forEach((s, i) => { s.number = i + 1; });
+        }
+
         return {
             id: Sch.uid('prj'),
             version: 1,

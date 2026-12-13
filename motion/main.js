@@ -145,6 +145,13 @@
         renderSceneList(plan);
         renderScene(0, { instant: true });
         renderPanels();
+        /* v3.34 : nouveau plan → carte Propriétés dépliée (vue « Idées »
+           visible immédiatement ; repli transitoire, sans écraser le choix
+           enregistré de l'utilisateur). */
+        const propsCard = document.getElementById('mo-props-card');
+        if (propsCard && propsCard.classList.contains('mo-card-collapsed')) {
+            applyFold(propsCard, false);
+        }
         syncUndoButtons();
         /* Audio : recharge les blobs enregistrés (best-effort) puis rend. */
         renderVoice();
@@ -795,11 +802,23 @@
         const tracks = (plan.audio.tracks || []).filter(t => t && t.sceneId === scene.id);
         const ready = tracks.filter(t => t.status === 'ready').length;
         const errors = tracks.filter(t => t.status === 'error').length;
-        statusEl.textContent = 'Fournisseur : ' + (info.label || info.provider) +
-            (info.ok ? '' : ' — ' + (info.message || 'indisponible')) +
+        /* v3.34 : honnêteté du statut — si les pistes de cette scène sont en
+           voix navigateur (repli Piper), on l'écrit NOIR SUR BLANC avec la
+           cause, au lieu d'afficher « Piper TTS » à tort. */
+        const browserTracks = tracks.filter(t => t.tts === 'browser');
+        let providerLine;
+        if (browserTracks.length) {
+            const why = browserTracks.map(t => t.ttsFallback).filter(Boolean)[0] || '';
+            providerLine = 'Voix navigateur (repli' +
+                (why ? ' : ' + sanitizeErrorText(why).slice(0, 90) : ' Piper indisponible') + ')';
+        } else {
+            providerLine = info.label || info.provider;
+        }
+        statusEl.textContent = 'Fournisseur : ' + providerLine +
+            (info.ok || browserTracks.length ? '' : ' — ' + (info.message || 'indisponible')) +
             ' · scène : ' + ready + ' piste(s) prête(s)' +
             (errors ? ' · ' + errors + ' en erreur' : '');
-        statusEl.classList.toggle('mo-warn', !info.ok || errors > 0);
+        statusEl.classList.toggle('mo-warn', (!info.ok && !browserTracks.length) || errors > 0);
 
         listEl.innerHTML = '';
         if (!tracks.length) {
@@ -810,7 +829,9 @@
             row.className = 'mo-track-row mo-status-' + t.status;
             const name = document.createElement('span');
             name.className = 'mo-track-name';
-            name.textContent = trackLabel(t);
+            /* Badge honnête : la piste est en voix navigateur (pas Piper). */
+            name.textContent = trackLabel(t) +
+                (t.tts === 'browser' ? ' · voix navigateur' : '');
             const dur = document.createElement('span');
             dur.className = 'mo-track-dur';
             dur.textContent = t.status === 'ready' ? fmtTime(t.duration) :
@@ -1266,6 +1287,10 @@
         const btn = document.getElementById('mo-generate');
         btn.disabled = true;
         btn.innerHTML = '<span class="ms">progress_activity</span> Génération du plan…';
+        /* v3.34 : le storyboard de l'ancien plan reste visible pendant
+           l'appel réseau — on masque (overlay + .mo-loading) comme pour la
+           vidéo, pour ne jamais montrer un SVG à moitié périmé. */
+        setLoading(true, 'Plan (IA)…');
         log('Appel du Directeur IA (passerelle, quota chat)…');
         try {
             const plan = await M.Director.generate(idea, directionFromForm());
@@ -1273,6 +1298,7 @@
         } catch (e) {
             setError(e);
         } finally {
+            setLoading(false);
             btn.disabled = false;
             btn.innerHTML = '<span class="ms">auto_awesome</span> Générer le plan (IA)';
         }

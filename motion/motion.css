@@ -552,15 +552,17 @@ a:focus-visible,
         0 24px 60px rgba(0, 0, 0, 0.5);
     animation: mo-rise 0.5s ease both;
 }
-/* Vignette d'ambiance par-dessus le damier (pointer-events : le stage
-   reste cliquable pour la sélection de couche). */
+/* Vignette d'ambiance sur le damier du stage (pointer-events : le stage
+   reste cliquable pour la sélection de couche).
+   v3.34 : z-index 0 + slots en1 — la vignette n'assombrit PLUS le
+   storyboard SVG (rendu « bizarre » des bords), seulement le fond. */
 .mo-stage::after {
     content: '';
     position: absolute;
     inset: 0;
     pointer-events: none;
     background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
-    z-index: 1;
+    z-index: 0;
 }
 .mo-stage:fullscreen {
     border-radius: 0;
@@ -595,11 +597,13 @@ a:focus-visible,
 }
 
 /* Empilement des scènes : une seule visible (classe .active), les autres
-   servent de cible aux transitions. */
+   servent de cible aux transitions. z-index 1 (v3.34) : au-dessus de la
+   vignette (0), sous le film (2). */
 .mo-scene-slot {
     display: none;
     position: absolute;
     inset: 0;
+    z-index: 1;
     align-items: center;
     justify-content: center;
     padding: 1rem;
@@ -856,22 +860,31 @@ a:focus-visible,
 .mvs-vs { align-self: center; font-size: 62px; font-weight: 800; color: var(--mo-gold); }
 .micon { width: 340px; height: 340px; object-fit: contain; }
 .micon-hero { width: 180px; height: 180px; opacity: 0.9; }
+/* Sous-titres du film : bandeau bas pleine largeur en dégradé (l'image
+   générée reste visible au centre — certains visuels portent des textes
+   incrustés), texte centré, ombre portée. :empty → jamais de bande fantôme. */
 .mo-film-subs {
     position: absolute;
-    left: 50%;
-    bottom: 150px;
-    transform: translateX(-50%);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 110px 7% 130px;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 0.3em;
-    max-width: 86%;
     font-size: 46px;
     font-weight: 600;
     line-height: 1.35;
     color: #ffffff;
-    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.8);
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.85);
+    background: linear-gradient(180deg,
+        rgba(8, 8, 13, 0) 0%,
+        rgba(8, 8, 13, 0.5) 58%,
+        rgba(8, 8, 13, 0.84) 100%);
+    pointer-events: none;
 }
+.mo-film-subs:empty { display: none; background: none; padding: 0; }
 .mo-film-subs .cw { opacity: 0.28; will-change: opacity; }
 .mo-film-hud { position: absolute; left: 0; right: 0; bottom: 0; }
 .mo-film-hud .mbar {
@@ -1202,6 +1215,80 @@ input[type="checkbox"]:checked::after {
 .pr-dlg-row select { min-width: 0; }
 .pr-dlg-del { width: 30px; height: 28px; justify-self: end; }
 .pr-dlg-del .ms { font-size: 16px; }
+
+/* ── Vue « Idées de la scène » (v3.34) ───────────────────────────────────
+   Lecture d'abord : badge durée, narration éditable, direction/prompt en
+   lecture seule, résumé éléments/sons ; les réglages techniques vivent dans
+   « Réglages avancés » (replié, déplié automatiquement si couche choisie). */
+.pr-badge {
+    align-self: flex-start;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--mo-ink);
+    background: rgba(212, 175, 55, 0.12);
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    border-radius: 999px;
+    padding: 0.15rem 0.6rem;
+}
+.pr-badge-audio {
+    color: #0b1220;
+    background: var(--mo-gold);
+    border-color: var(--mo-gold);
+}
+.pr-idea { resize: vertical; min-height: 64px; }
+.pr-idea-ro {
+    position: relative;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--mo-ink);
+    background: rgba(255, 255, 255, 0.03);
+    border-left: 2px solid var(--mo-gold);
+    border-radius: 0 8px 8px 0;
+    padding: 0.4rem 0.55rem 0.45rem;
+}
+.pr-idea-ro::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.64rem;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--mo-gold);
+    font-weight: 600;
+    margin-bottom: 0.15rem;
+}
+.pr-idea-prompt {
+    border-left-color: rgba(148, 163, 184, 0.6);
+    color: var(--mo-ink-dim);
+    font-style: italic;
+    word-break: break-word;
+}
+.pr-idea-prompt::before { color: var(--mo-ink-dim); }
+.pr-idea-meta { font-size: 0.72rem; color: var(--mo-ink-dim); }
+
+/* Réglages avancés : <details> discret, contenu identique à avant. */
+.pr-adv > summary {
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--mo-ink-dim);
+    font-weight: 600;
+    padding: 0.35rem 0.5rem;
+    background: var(--mo-panel-2);
+    border: 1px dashed var(--mo-border);
+    border-radius: 10px;
+    user-select: none;
+}
+.pr-adv > summary::-webkit-details-marker { display: none; }
+.pr-adv > summary::before {
+    content: '▸ ';
+    color: var(--mo-gold);
+}
+.pr-adv[open] > summary::before { content: '▾ '; }
+.pr-adv > summary:hover { color: var(--mo-ink); border-color: rgba(212, 175, 55, 0.4); }
+.pr-adv > .pr-section { margin-top: 0.5rem; }
 
 .pr-char-row {
     display: flex;

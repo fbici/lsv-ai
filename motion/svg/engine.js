@@ -189,12 +189,16 @@
     }
 
     /* Construit une couche prête à être ajoutée à une scène (utilisé par le
-       générateur de scènes à partir des `elements` du Directeur). */
-    function layerFromElement(elSpec, index, characters) {
+       générateur de scènes à partir des `elements` du Directeur).
+       v3.34 : `size` = cadre réel du plan (les ratios x,y 0..1 sont projetés
+       sur le viewBox, plus de 1080×1920 codé en dur en 16:9). */
+    function layerFromElement(elSpec, index, characters, size) {
         const Sch = M.Schema;
         const kind = String(elSpec.kind || 'shape');
-        const x = Math.round((Number(elSpec.x) || 0.5) * 1080);
-        const y = Math.round((Number(elSpec.y) || 0.8) * 1920);
+        const fw = (size && Number(size.w) > 0) ? Number(size.w) : 1080;
+        const fh = (size && Number(size.h) > 0) ? Number(size.h) : 1920;
+        const x = Math.round((Number(elSpec.x) || 0.5) * fw);
+        const y = Math.round((Number(elSpec.y) || 0.8) * fh);
         const base = {
             id: Sch.uid('lay'),
             name: String(elSpec.key || elSpec.note || kind).slice(0, 60),
@@ -231,8 +235,13 @@
             }
         }
         if (kind === 'text') {
+            /* note = contenu du texte, MAIS le prompt illustre avec « libre » :
+               jamais ce placeholder à l'écran. Texte vide → couche ignorée. */
+            let content = String(elSpec.text || elSpec.note || elSpec.key || '').trim();
+            if (/^libre$/i.test(content)) content = String(elSpec.key || '').trim();
+            if (!content) return null;
             base.text = {
-                content: String(elSpec.note || elSpec.key || '').slice(0, 200),
+                content: content.slice(0, 200),
                 fontSize: 56, fontFamily: 'Inter, sans-serif', align: 'middle'
             };
             base.name = base.text.content.slice(0, 40);
@@ -246,12 +255,24 @@
     }
 
     /* Construit les couches d'UNE scène à partir des métadonnées du
-       Directeur (`scene.elements`) + les dialogues en couches personnages. */
+       Directeur (`scene.elements`) + les dialogues en couches personnages.
+       v3.34 : le décor (kind:'decor') est déjà peint par le fond de scène →
+       jamais de boîte grise « city-day » par-dessus ; clé de composant
+       inconnue → élément ignoré (le storyboard reste propre, sans replis
+       disgracieux sur les erreurs de l'IA). */
     function buildSceneLayers(plan, scene) {
         const Sch = M.Schema;
         const layers = [];
+        const sz = frame(plan);
         (scene.elements || []).forEach((e, i) => {
-            layers.push(layerFromElement(e, i, plan.characters));
+            if (!e || typeof e !== 'object') return;
+            const kind = String(e.kind || '');
+            const key = String(e.key || '');
+            if (kind === 'decor') return; /* déjà dans le fond de scène */
+            if ((kind === 'object' || kind === 'shape') &&
+                M.Components && !M.Components.has(key)) return;
+            const layer = layerFromElement(e, i, plan.characters, sz);
+            if (layer) layers.push(layer);
         });
         /* Chaque personnage en dialogue devient une couche (s'il n'y est
            pas déjà via elements) ; s'il y est déjà, la réplique pilote

@@ -73,15 +73,18 @@
             });
             if (res.browser || !res.blob) {
                 /* Repli voix navigateur : aucun blob (synthèse live),
-                   durée estimée, lecture via VoiceService.speak(). */
+                   durée estimée, lecture via VoiceService.speak(). La cause
+                   du repli est conservée (UI honnête, v3.34). */
                 if (track.blobKey) M.AudioCache.purge(track.blobKey);
                 track.blobKey = null;
                 track.tts = 'browser';
+                track.ttsFallback = res.fallback || null;
             } else {
                 track.blobKey = track.id;
                 M.AudioCache.set(track.blobKey, res.blob);
                 await M.AudioCache.save(track.blobKey, res.blob);
                 track.tts = null;
+                track.ttsFallback = null;
             }
             track.duration = res.duration;
             track.status = 'ready';

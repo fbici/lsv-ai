@@ -2770,6 +2770,201 @@ function pagePlanRaw() {
     check('zéro erreur console après la section 20', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ═══ 21. v3.34.0 : EXPORT HONNÊTE, SCÈNES RESPECTÉES, STORYBOARD
+       PROPRE, PROPRIÉTÉS « IDÉES », RENDU LISIBLE, VOIX NAVIGATEUR ═══ */
+    console.log('\n=== 21. EXPORT / SCÈNES / STORYBOARD / IDÉES / RENDU / VOIX (v3.34) ===');
+
+    /* ── a) Export : capture pilotée par le dessin + garde-fous ── */
+    const expSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
+    check('export : captureStream(0) + requestFrame (frame = dessin réussi)',
+        /captureStream\(0\)/.test(expSrc21) && /requestFrame/.test(expSrc21));
+    check('export : onglet masqué refusé au démarrage (visibilityState)',
+        /visibilityState === 'hidden'/.test(expSrc21) &&
+        /Onglet en arrière-plan/.test(expSrc21));
+    check('export : ticks sautés en arrière-plan (pas de fichier vide)',
+        /hiddenSkipped/.test(expSrc21));
+    check('export : aucun cadre capturé → erreur, jamais un succès muet',
+        /framesDrawn === 0/.test(expSrc21) &&
+        /aucun cadre n’a été capturé/i.test(expSrc21));
+    check('export : fichier dérisoire refusé (le 184 Ko du passé)',
+        /fichier trop petit/.test(expSrc21) && /Garde l’onglet visible/.test(expSrc21));
+    check('export : recorder.onerror propage une erreur (plus de resolve muet)',
+        /recorderFatal/.test(expSrc21));
+    check('export : audioBitsPerSecond explicite + frames en échec journalisées',
+        /audioBitsPerSecond:\s*128000/.test(expSrc21) &&
+        /framesFailed/.test(expSrc21));
+    check('export : durée réellement encodée renvoyée (frames / fps)',
+        /realDuration/.test(expSrc21) && /frames: framesDrawn/.test(expSrc21));
+
+    /* film-canvas : clearRect toujours avant les retours prématurés. */
+    const fcSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-canvas.js'), 'utf8');
+    const iDraw21 = fcSrc21.indexOf('function draw(ctx, film, t, res)');
+    const iClear21 = fcSrc21.indexOf('clearRect', iDraw21);
+    const iNoFilm21 = fcSrc21.indexOf('!film || !Array.isArray(film.scenes)', iDraw21);
+    check('film-canvas : clearRect avant tout retour (canvas jamais transparent)',
+        iDraw21 >= 0 && iClear21 > iDraw21 && iNoFilm21 > iClear21);
+
+    /* ── b) Scènes : la cible choisie est respectée (Director) ── */
+    const raw10 = fixtureRaw();
+    raw10.scenes = [];
+    for (let i21 = 0; i21 < 10; i21++) {
+        raw10.scenes.push({
+            title: 'S' + (i21 + 1), durationHint: 4,
+            background: { decor: 'abstract', params: {} },
+            narration: 'Narration ' + (i21 + 1),
+            dialogue: [], elements: [], animation: [], sound: [],
+            transition: { in: 'fade', out: 'fade' }
+        });
+    }
+    const trimPlan21 = M.Director.normalize(raw10, { scenesTarget: 6 });
+    check('scènes : normalize tronque à la cible (10 → 6)',
+        trimPlan21.scenes.length === 6 &&
+        trimPlan21.direction.scenesTarget === 6, trimPlan21.scenes.length);
+    check('scènes : ids/nombres resequencés après trim',
+        trimPlan21.scenes[5].number === 6 && trimPlan21.scenes[5].id === 'mo_scn_6');
+    const fpSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-plan.js'), 'utf8');
+    check('FilmPlan : max_tokens 6000 (JSON de 12 scènes non tronqué)',
+        /max_tokens:\s*6000/.test(fpSrc21));
+    check('FilmPlan : sous-cible signalée honnêtement',
+        /au lieu de .* demandées/.test(fpSrc21));
+
+    /* ── c) Storyboard : chargement plan IA + éléments propres ── */
+    const mainSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'main.js'), 'utf8');
+    check('plan IA : overlay de chargement pendant generate() (storyboard masqué)',
+        /setLoading\(true, 'Plan \(IA\)…'\)/.test(mainSrc21));
+    check('setPlan : carte Propriétés dépliée (vue Idées visible)',
+        /applyFold\(propsCard, false\)/.test(mainSrc21));
+
+    const engPlan21 = M.Director.normalize(fixtureRaw(), { format: '16:9' });
+    const engScene21 = engPlan21.scenes[0];
+    engScene21.elements = [
+        { kind: 'decor', key: 'city-day', x: 0.5, y: 0.5, scale: 1 },
+        { kind: 'object', key: 'clé-inconnue', x: 0.1, y: 0.1, scale: 1 },
+        { kind: 'text', note: 'libre', x: 0.5, y: 0.5, scale: 1 },
+        { kind: 'shape', key: 'star', x: 0.25, y: 0.25, scale: 1 }
+    ];
+    engScene21.layers = [];
+    M.SVGEngine.buildSceneLayers(engPlan21, engScene21);
+    check('storyboard : décor ignoré (fond déjà peint, plus de boîte grise)',
+        !engScene21.layers.some(l => l.type === 'decor'));
+    check('storyboard : clé de composant inconnue ignorée',
+        !engScene21.layers.some(l => l.svgKey === 'clé-inconnue'));
+    check('storyboard : texte placeholder « libre » jamais affiché',
+        !engScene21.layers.some(l => l.type === 'text'));
+    check('storyboard : composants connus conservés (étoile + persos)',
+        engScene21.layers.some(l => l.svgKey === 'star'));
+    const star21 = engScene21.layers.find(l => l.svgKey === 'star');
+    check('storyboard : coordonnées projetées sur le cadre 16:9 (1920×1080)',
+        !!star21 && star21.transform.x === 480 && star21.transform.y === 270,
+        star21 && (star21.transform.x + '×' + star21.transform.y));
+
+    /* ── d) Propriétés : vue « Idées » + correctifs durée/décor ── */
+    const propPlan21 = M.Director.normalize(fixtureRaw(), null);
+    M.SVGEngine.buildLayers(propPlan21);
+    propPlan21.scenes[0].imagePrompt = 'photo d’une rue animée à l’aube';
+    const ctxProp21 = () => ({
+        plan: propPlan21, sceneIndex: 0, selectedLayerId: null,
+        onChange: (label, fn) => { fn(propPlan21); },
+        onClearSelection: () => {}
+    });
+    M.PropertiesPanel.render(ctxProp21());
+    const pb21 = w.document.getElementById('mo-props-body');
+    check('Propriétés : badge durée en lecture (pas de champ technique)',
+        !!pb21.querySelector('.pr-badge') && !!pb21.querySelector('.pr-idea'));
+    propPlan21.scenes[0].durationSource = 'audio';
+    M.PropertiesPanel.render(ctxProp21());
+    check('Propriétés : badge « calé sur l’audio » quand durationSource=audio',
+        !!pb21.querySelector('.pr-badge-audio'),
+        pb21.querySelector('.pr-badge') && pb21.querySelector('.pr-badge').textContent);
+    const dirEl21 = pb21.querySelector('[data-label="Direction visuelle"]');
+    check('Propriétés : direction visuelle de l’IA affichée',
+        !!dirEl21 && dirEl21.textContent === propPlan21.scenes[0].direction,
+        dirEl21 && dirEl21.textContent);
+    check('Propriétés : prompt d’image affiché (lecture)',
+        !!pb21.querySelector('.pr-idea-prompt'));
+    check('Propriétés : réglages techniques dans « Réglages avancés » repliés',
+        !!pb21.querySelector('details.pr-adv') &&
+        !pb21.querySelector('details.pr-adv').hasAttribute('open') &&
+        !!pb21.querySelector('#pr-duration'));
+    propPlan21.scenes[0].background.imageSrc = 'https://example.com/bg.jpg';
+    const decorSel21 = pb21.querySelector('#pr-decor');
+    decorSel21.value = 'market';
+    decorSel21.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('Propriétés : changement décor → image générée préservée',
+        propPlan21.scenes[0].background.decor === 'market' &&
+        propPlan21.scenes[0].background.imageSrc === 'https://example.com/bg.jpg',
+        propPlan21.scenes[0].background.imageSrc);
+    const durIn21 = pb21.querySelector('#pr-duration');
+    durIn21.value = '7';
+    durIn21.dispatchEvent(new w.Event('change', { bubbles: true }));
+    check('Propriétés : durée éditée → durationSource manuel (pas de retour auto)',
+        propPlan21.scenes[0].duration === 7 &&
+        propPlan21.scenes[0].durationSource === 'manual');
+    M.PropertiesPanel.render(Object.assign(ctxProp21(), {
+        selectedLayerId: propPlan21.scenes[0].layers[0].id
+    }));
+    check('Propriétés : couche sélectionnée → avancés dépliés automatiquement',
+        pb21.querySelector('details.pr-adv').hasAttribute('open'));
+
+    /* ── e) Rendu : images visibles, sous-titres lisibles ── */
+    check('rendu : image de fond à voile léger 16 % (plus de 42 % uniforme)',
+        /rgba\(8,8,13,0\.16\)/.test(fcSrc21) &&
+        !/fillStyle = 'rgba\(8,8,13,0\.42\)'/.test(fcSrc21));
+    check('rendu : dégradés haut (titre) et bas (sous-titres) sur l’image',
+        /H \* 0\.24/.test(fcSrc21) && /H \* 0\.55/.test(fcSrc21));
+    const iSubs21 = fcSrc21.indexOf('function drawSubs');
+    check('rendu : sous-titres canvas avec ombre portée',
+        iSubs21 > 0 && fcSrc21.indexOf('shadowColor', iSubs21) > iSubs21);
+    const css21 = fs.readFileSync(path.join(MOTION_DIR, 'motion.css'), 'utf8');
+    check('CSS : vignette sous les slots (storyboard non assombri)',
+        /\.mo-stage::after\s*\{[^}]*z-index:\s*0/.test(css21) &&
+        /\.mo-scene-slot\s*\{[^}]*z-index:\s*1/.test(css21));
+    check('CSS : bandeau sous-titres en dégradé (image visible au centre)',
+        /\.mo-film-subs\s*\{[\s\S]{0,600}?linear-gradient/.test(css21));
+    check('CSS : bandeau vide masqué (pas de bande fantôme)',
+        /\.mo-film-subs:empty\s*\{[^}]*display:\s*none/.test(css21));
+
+    /* ── f) Voix navigateur : voix FR + repli visible ── */
+    check('voix : pickBrowserVoice exposé', typeof VS.pickBrowserVoice === 'function');
+    const voices21 = [
+        { name: 'Google US English', lang: 'en-US', default: true, localService: false },
+        { name: 'Thomas', lang: 'fr-FR', default: false, localService: true },
+        { name: 'Amélie', lang: 'fr-FR', default: true, localService: true }
+    ];
+    w.speechSynthesis = {
+        speak() {}, cancel() {}, speaking: false,
+        getVoices: () => voices21
+    };
+    check('voix : voix FR locale par défaut choisie (pas la voix système EN)',
+        VS.pickBrowserVoice('fr') === voices21[2]);
+    check('voix : aucune voix FR → null (langue système conservée)',
+        VS.pickBrowserVoice('de') === null);
+    let spoken21 = null;
+    w.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; };
+    w.speechSynthesis.speak = u => { spoken21 = u; };
+    check('voix : speak() attribue une voix FR explicite à l’utterance',
+        VS.speak('bonjour tout le monde') === true &&
+        !!spoken21 && spoken21.lang === 'fr-FR' &&
+        spoken21.voice === voices21[2],
+        spoken21 && (spoken21.lang + '/' + (spoken21.voice && spoken21.voice.name)));
+    delete w.speechSynthesis;
+    delete w.SpeechSynthesisUtterance;
+    VS.stopSpeak();
+    check('voix : statut UI honnête « Voix navigateur (repli…) »',
+        /Voix navigateur \(repli/.test(mainSrc21) &&
+        /ttsFallback/.test(mainSrc21));
+    check('voix : cause du repli conservée sur la piste (narrateur + dialogue)',
+        /ttsFallback = res\.fallback/.test(
+            fs.readFileSync(path.join(MOTION_DIR, 'audio', 'narrator.js'), 'utf8')) &&
+        /ttsFallback = res\.fallback/.test(
+            fs.readFileSync(path.join(MOTION_DIR, 'audio', 'dialogue.js'), 'utf8')));
+    check('voix : badge « voix navigateur » sur la piste concernée',
+        /voix navigateur' : ''/.test(mainSrc21) ||
+        /· voix navigateur/.test(mainSrc21));
+
+    check('zéro erreur console après la section 21', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +

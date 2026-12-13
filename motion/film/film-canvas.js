@@ -78,9 +78,28 @@
                 const dw = iw * k;
                 const dh = ih * k;
                 ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
-                /* Voile sombre pour la lisibilité du texte. */
-                ctx.fillStyle = 'rgba(8,8,13,0.42)';
+                /* v3.34 : l'image générée reste VISIBLE (certaines portent
+                   des textes incrustés) — plus de voile noir uniforme à 42 %.
+                   On assombrit seulement les zones de texte : léger voile
+                   global16 %, bandeau haut (titre/HUD) et bandeau bas
+                   (sous-titres) en dégradés. */
+                ctx.fillStyle = 'rgba(8,8,13,0.16)';
                 ctx.fillRect(0, 0, W, H);
+                try {
+                    const top = ctx.createLinearGradient(0, 0, 0, H * 0.24);
+                    top.addColorStop(0, 'rgba(8,8,13,0.45)');
+                    top.addColorStop(1, 'rgba(8,8,13,0)');
+                    ctx.fillStyle = top;
+                    ctx.fillRect(0, 0, W, H * 0.24);
+                } catch (e) { /* sans gradient haut */ }
+                try {
+                    const bot = ctx.createLinearGradient(0, H * 0.55, 0, H);
+                    bot.addColorStop(0, 'rgba(8,8,13,0)');
+                    bot.addColorStop(0.55, 'rgba(8,8,13,0.42)');
+                    bot.addColorStop(1, 'rgba(8,8,13,0.82)');
+                    ctx.fillStyle = bot;
+                    ctx.fillRect(0, H * 0.55, W, H * 0.45);
+                } catch (e) { /* sans gradient bas */ }
                 return;
             } catch (e) { /* image indisponible → dégradé */ }
         }
@@ -438,6 +457,13 @@
         const lh = size * 1.3;
         const baseY = H * 0.87 - (lines.length - 1) * lh;
         let idxGlobal = 0;
+        /* Ombre portée : sous-titre lisible SUR l'image (le dégradé bas de
+           drawBg n'écrase pas l'image, l'ombre termine le travail). */
+        try {
+            ctx.shadowColor = 'rgba(0,0,0,0.9)';
+            ctx.shadowBlur = Math.round(size * 0.35);
+            ctx.shadowOffsetY = Math.round(size * 0.08);
+        } catch (e) { /* sans ombre */ }
         lines.forEach((ln, li) => {
             const total = ln.widths.reduce((a, b) => a + b, 0) + space * Math.max(0, ln.words.length - 1);
             let x = (W - total) / 2;
@@ -455,6 +481,11 @@
                 x += ln.widths[wi] + space;
             });
         });
+        try {
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+        } catch (e) { /* sans ombre */ }
         ctx.textAlign = 'center';
     }
 
@@ -488,9 +519,13 @@
 
     /* ── Frame complète ─────────────────────────────────────────────────── */
     function draw(ctx, film, t, res) {
-        if (!ctx || !film || !Array.isArray(film.scenes) || !film.scenes.length) return;
+        if (!ctx) return;
         const W = (res && Number(res.w) > 0) ? Number(res.w) : DESIGN_W;
         const H = (res && Number(res.h) > 0) ? Number(res.h) : DESIGN_H;
+        /* v3.34 : clearRect TOUJOURS d'abord — un film/scène manquant laisse
+           un canvas peint (fond), jamais transparent (fichier d'export vide). */
+        try { ctx.clearRect(0, 0, W, H); } catch (e) { /* sans clear */ }
+        if (!film || !Array.isArray(film.scenes) || !film.scenes.length) return;
         const k = W / DESIGN_W;
         const segs = M.FilmBuild.segmentsOf(film);
         const idx = M.FilmBuild.sceneAt(film, t);
@@ -502,7 +537,6 @@
         const tr = transitionState(idx, local, dur);
 
         ctx.save();
-        try { ctx.clearRect(0, 0, W, H); } catch (e) { /* sans clear */ }
         drawBg(ctx, sc, idx, W, H);
 
         ctx.save();
