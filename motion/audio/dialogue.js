@@ -78,11 +78,17 @@
             });
             if (res.browser || !res.blob) {
                 /* Repli voix navigateur : aucun blob, durée estimée.
-                   Cause conservée pour l'UI (v3.34). */
+                   Cause conservée pour l'UI (v3.34) et écrite au journal
+                   (v3.34.3) — l'utilisateur voit POURQUOI il entend la
+                   voix du navigateur. */
                 if (track.blobKey) M.AudioCache.purge(track.blobKey);
                 track.blobKey = null;
                 track.tts = 'browser';
                 track.ttsFallback = res.fallback || null;
+                if (res.fallback && M.App && typeof M.App.log === 'function') {
+                    M.App.log('Réplique : repli sur la voix du navigateur — ' +
+                        String(res.fallback).slice(0, 90));
+                }
             } else {
                 track.blobKey = track.id;
                 M.AudioCache.set(track.blobKey, res.blob);

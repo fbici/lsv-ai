@@ -90,8 +90,10 @@
 
         /* ── Export ─────────────────────────────────────────────────────── */
         /* onProgress(ratio 0→1, texte). stage = { slots(), tl(), show() }
-           (références vivantes fournies par l'amorçage de la page). */
-        async export(plan, onProgress, stage) {
+           (références vivantes fournies par l'amorçage de la page).
+           flags.noProbe (v3.34.3) : session de reprise SANS sonde après un
+           zéro octet — la sonde elle-même est alors le suspect numéro un. */
+        async export(plan, onProgress, stage, flags) {
             const err = this.preflight(plan, stage);
             if (err) return { ok: false, error: err };
             if (this._running) return { ok: false, error: 'Un export est déjà en cours.' };
@@ -108,6 +110,7 @@
 
             this._running = true;
             this._cancelled = false;
+            const noProbe = !!(flags && flags.noProbe);
 
             const caps = M.Capability.detect();
             const duration = this.durationOf(plan);
@@ -142,15 +145,17 @@
                 try { await M.AudioMixer.ctx.resume(); } catch (e) { /* la sonde tranchera */ }
             }
 
-            /* ── Sonde d'enregistrement (v3.34.2) ──────────────────────────
+            /* ── Sonde d'enregistrement (v3.34.2, alignée v3.34.3) ─────────
                MediaRecorder peut rendre ZÉRO octet alors que le dessin a
                réussi (« 2140 cadres dessinés, Aucune donnée produite ») :
                conteneur, piste audio ou requestFrame en sont les causes
                possibles. On teste les combinaisons en moins d'une seconde
                AVANT les minutes d'encodage et on garde la première qui
-               produit réellement des données. Aucune sonde concluante →
-               repli sur la configuration v3.33 (connue pour produire un
-               fichier) ; les garde-fous de fin restent juge. */
+               produit réellement des données — avec la MÊME résolution, le
+               MÊME débit et le même découpage que la session réelle (la
+               sonde devient une répétition fidèle). Aucune sonde concluante
+               → repli configuration v3.33 ; les garde-fous de fin restent
+               juge. noProbe (reprise) : on saute la sonde, config v3.33. */
             const attempts = [];
             const mimes = (caps.recordingMimes || []).slice(0, 2).map(c => c.mime);
             if (!mimes.length && caps.bestMime) mimes.push(caps.bestMime);
@@ -160,16 +165,40 @@
                 attempts.push({ mime: mime, audio: false, rf: false });
             });
             let chosen = null;
-            for (const att of attempts) {
-                if (await this._probeConfig(att.mime, att.audio, att.rf, audioDest, fps)) {
-                    chosen = att;
-                    break;
-                }
-            }
-            if (!chosen) {
+            let probeLog = '';
+            if (noProbe) {
                 chosen = { mime: caps.bestMime, audio: true, rf: false };
-                console.warn('[Motion] Export : sonde sans résultat — repli ' +
-                    'sur la config v3.33 (les garde-fous de fin trancheront)');
+                console.log('[Motion] Export : session sans sonde ' +
+                    '(config v3.33 : ' + chosen.mime + ')');
+            } else {
+                const probeOpts = {
+                    res: res,
+                    bitrate: this.bitrateFor(res, fps, quality),
+                    timeslice: 250
+                };
+                const results = [];
+                for (const att of attempts) {
+                    const pr = await this._probeConfig(att.mime, att.audio,
+                        att.rf, audioDest, fps, probeOpts);
+                    results.push({
+                        mime: att.mime, audio: att.audio, rf: att.rf,
+                        ok: !!(pr && pr.ok), why: (pr && pr.why) || ''
+                    });
+                    if (pr && pr.ok) { chosen = att; break; }
+                }
+                probeLog = results.filter(r => r.ok).length + '/' + results.length;
+                results.filter(r => !r.ok).forEach(r => {
+                    console.warn('[Motion] Export : sonde KO — ' + r.mime +
+                        ' audio=' + r.audio + ' rf=' + r.rf + ' : ' + r.why);
+                });
+                if (!chosen) {
+                    chosen = { mime: caps.bestMime, audio: true, rf: false };
+                    console.warn('[Motion] Export : sonde sans résultat — repli ' +
+                        'sur la config v3.33 (les garde-fous de fin trancheront)');
+                }
+                console.log('[Motion] Export : sonde — ' + chosen.mime +
+                    ' · audio=' + chosen.audio + ' · requestFrame=' + chosen.rf +
+                    ' (' + probeLog + ' OK)');
             }
             const outMeta = (caps.recordingMimes || [])
                 .filter(c => c.mime === chosen.mime)[0] || {};
@@ -177,8 +206,6 @@
             const outExt = outMeta.ext || caps.bestExt;
             const outLabel = outMeta.label || caps.bestLabel;
             const audioSkipped = !chosen.audio;
-            console.log('[Motion] Export : sonde — ' + chosen.mime +
-                ' · audio=' + chosen.audio + ' · requestFrame=' + chosen.rf);
 
             /* ── Flux vidéo : créée APRÈS la sonde (la config gagnante
                décide de requestFrame). captureStream(fps) automatique. ── */
@@ -305,6 +332,7 @@
             let framesDrawn = 0;
             let framesFailed = 0;
             let hiddenSkipped = 0;
+            let warnedNoChunk = false;
             const tick = async () => {
                 try {
                     if (this._cancelled) { stopRecording(); return; }
@@ -319,6 +347,15 @@
                         document.visibilityState === 'hidden') {
                         hiddenSkipped += 1;
                         timer = setTimeout(tick, interval);
+                        return;
+                    }
+                    /* Contexte 2D perdu (mémoire graphique) : les dessins
+                       deviennent des no-ops silencieux et le flux ne reçoit
+                       plus rien — on arrête avec une explication. */
+                    if (ctx && ctx.isContextLost && ctx.isContextLost()) {
+                        fatal = 'Canvas de rendu perdu (mémoire graphique) : ' +
+                            'recharge la page puis réessaie.';
+                        stopRecording();
                         return;
                     }
                     const t = Math.min(duration, elapsed);
@@ -385,6 +422,22 @@
                         pushFrame();
                     }
 
+                    /* Zéro fragment après 2 s : premier signal que l'encodeur
+                       ne se met pas en route (diagnostic F12 immédiat, sans
+                       attendre la fin de l'export). */
+                    if (!warnedNoChunk && elapsed > 2 && chunks.length === 0) {
+                        warnedNoChunk = true;
+                        let vts = '?';
+                        try {
+                            const vt = videoStream && videoStream.getVideoTracks &&
+                                videoStream.getVideoTracks()[0];
+                            vts = vt ? vt.readyState : 'aucune';
+                        } catch (e) { vts = 'inconnu'; }
+                        console.warn('[Motion] Export : aucun fragment après 2 s ' +
+                            '— piste=' + vts + ' · enregistreur=' +
+                            (recorder && recorder.state));
+                    }
+
                     if (onProgress) {
                         onProgress(Math.min(1, t / duration),
                             'Export en cours — ' + Math.round(t) + ' / ' +
@@ -405,6 +458,16 @@
             /* ── Attente de la fin (ou de l'annulation) ── */
             await finished;
             if (timer) clearTimeout(timer);
+            /* État capturé AVANT nettoyage (les pistes s'arrêtent). */
+            let vtState = '';
+            try {
+                const vt = videoStream && videoStream.getVideoTracks &&
+                    videoStream.getVideoTracks()[0];
+                vtState = vt ? (vt.readyState || 'inconnu') : 'aucune';
+            } catch (e) { vtState = 'inconnu'; }
+            let recState = '';
+            try { recState = recorder && recorder.state ? recorder.state : '?'; }
+            catch (e) { recState = '?'; }
             this._pauseAudio(audioTracks);
             this._cleanup(videoStream, audioTracks);
             if (M.AudioMixer) M.AudioMixer.disconnectExport();
@@ -422,11 +485,26 @@
                             'de la scène puis réessaie.'
                     };
                 }
+                let ctxLost = false;
+                try { ctxLost = !!(ctx && ctx.isContextLost && ctx.isContextLost()); }
+                catch (e) { ctxLost = false; }
+                const probeNote = noProbe ? 'sans sonde' : ('sonde ' + probeLog + ' OK');
+                console.warn('[Motion] Export : zéro octet malgré ' + framesDrawn +
+                    ' cadres — piste=' + vtState + ' · enregistreur=' + recState +
+                    ' · canvasPerdu=' + ctxLost + ' · ' + probeNote);
+                /* Reprise v3.34.3 : la session SANS sonde (config v3.33,
+                   canvas neuf) tranche — si elle produit un fichier, la
+                   sonde était le problème ; sinon l'état ci-dessus dit où. */
+                if (!noProbe) {
+                    console.warn('[Motion] Export : nouvelle session SANS sonde ' +
+                        '(config v3.33) pour trancher');
+                    return await this.export(plan, onProgress, stage, { noProbe: true });
+                }
                 return {
                     ok: false,
                     error: 'Aucune donnée produite par le navigateur (' +
-                        framesDrawn + ' cadres dessinés). Réessaie ou ' +
-                        'change de navigateur.'
+                        framesDrawn + ' cadres dessinés · ' + probeNote +
+                        '). Réessaie ou change de navigateur.'
                 };
             }
             const blob = new Blob(chunks, { type: outMime.split(';')[0] });
@@ -483,25 +561,32 @@
         cancel() { this._cancelled = true; },
 
         /* ── Sonde d'enregistrement (v3.34.2) ─────────────────────────────
-           Enregistre ~300 ms d'un canvas minimal avec la combinaison
-           demandée et répond true si des données sont réellement
-           produites. Sert à choisir la config du vrai export (conteneur,
-           piste audio, requestFrame) avant de passer des minutes dedans.
-           Jamais d'exception : échec = false. */
-        _probeConfig(mime, withAudio, useRf, audioDest, fps) {
+           Enregistre ~300 ms d'un canvas avec la combinaison demandée et
+           répond { ok, why } selon que des données sont RÉELLEMENT
+           produites. v3.34.3 : canvas, débit et découpage peuvent être
+           ceux de la vraie session (`opts` : { res, bitrate, timeslice }) —
+           la sonde devient une répétition fidèle, pas un test à 64 px /
+           500 kbit. Jamais d'exception : échec = { ok:false, why }. */
+        _probeConfig(mime, withAudio, useRf, audioDest, fps, opts) {
             return new Promise(resolve => {
                 let done = false;
-                const finish = ok => { if (!done) { done = true; resolve(!!ok); } };
+                const finish = (ok, why) => {
+                    if (done) return;
+                    done = true;
+                    resolve({ ok: !!ok, why: why || (ok ? 'ok' : 'échec') });
+                };
                 let vs = null;
                 let rec = null;
                 try {
                     const pc = document.createElement('canvas');
-                    pc.width = 64;
-                    pc.height = 64;
+                    pc.width = Math.max(1, Math.round(
+                        (opts && opts.res && Number(opts.res.w)) || 64));
+                    pc.height = Math.max(1, Math.round(
+                        (opts && opts.res && Number(opts.res.h)) || 64));
                     const pctx = pc.getContext('2d');
-                    if (!pctx) { finish(false); return; }
+                    if (!pctx) { finish(false, 'contexte 2D absent'); return; }
                     pctx.fillStyle = '#123456';
-                    pctx.fillRect(0, 0, 64, 64);
+                    pctx.fillRect(0, 0, pc.width, pc.height);
                     vs = pc.captureStream(Math.max(1, Math.min(30, Number(fps) || 30)));
                     const trs = [];
                     const vt = vs.getVideoTracks()[0];
@@ -509,37 +594,39 @@
                     if (withAudio && audioDest) {
                         trs.push.apply(trs, audioDest.stream.getAudioTracks());
                     }
-                    if (!trs.length) { finish(false); return; }
+                    if (!trs.length) { finish(false, 'aucune piste à enregistrer'); return; }
                     rec = new MediaRecorder(new MediaStream(trs), {
                         mimeType: mime,
-                        videoBitsPerSecond: 500000
+                        videoBitsPerSecond: (opts && Number(opts.bitrate)) || 500000
                     });
                     const got = [];
                     rec.ondataavailable = e => { if (e.data && e.data.size) got.push(e.data); };
-                    const close = ok => {
+                    const close = (ok, why) => {
                         try { if (vs) vs.getTracks().forEach(t => t.stop()); } catch (e) { /* rien */ }
-                        finish(ok);
+                        finish(ok, why);
                     };
-                    rec.onstop = () => close(got.length > 0);
-                    rec.onerror = () => close(false);
-                    rec.start();
+                    rec.onstop = () => close(got.length > 0,
+                        got.length ? 'ok' : 'aucune donnée produite');
+                    rec.onerror = () => close(false, 'erreur enregistreur');
+                    rec.start((opts && opts.timeslice) || undefined);
                     /* Frame PENDANT l'enregistrement (t=100 ms), arrêt à
                        300 ms : laisse à l'encodeur le temps d'émettre. */
                     setTimeout(() => {
                         try {
                             pctx.fillStyle = '#654321';
-                            pctx.fillRect(0, 0, 64, 64);
+                            pctx.fillRect(0, 0, pc.width, pc.height);
                             if (useRf && vt && typeof vt.requestFrame === 'function') {
                                 vt.requestFrame();
                             }
                         } catch (e) { /* dessin de sonde best-effort */ }
                     }, 100);
                     setTimeout(() => {
-                        try { rec.stop(); } catch (e) { close(false); }
+                        try { rec.stop(); } catch (e) { close(false, 'arrêt impossible'); }
                     }, 300);
                 } catch (e) {
                     try { if (vs) vs.getTracks().forEach(t => t.stop()); } catch (e2) { /* rien */ }
-                    finish(false);
+                    finish(false, 'exception : ' + ((e && e.name) || 'Error') + ' — ' +
+                        String((e && e.message) || e).slice(0, 60));
                 }
             });
         },

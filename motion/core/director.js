@@ -303,8 +303,36 @@
         return window.LSV_CONFIG || {};
     }
 
+    /* Contenu textual d'une réponse : chaîne classique ou tableau de
+       parties (certains fournisseurs), + finish_reason et erreur éventuelle
+       du corps (200 avec `error` : passerelle ou fournisseur). */
+    function contentOf(data) {
+        const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
+        const msg = choice && choice.message ? choice.message : null;
+        let text = msg ? msg.content : undefined;
+        if (Array.isArray(text)) {
+            text = text.map(p => (p && (p.text != null ? p.text : p.content)) || '').join('');
+        }
+        return {
+            text: text == null ? '' : String(text),
+            finish: (choice && choice.finish_reason) || '',
+            error: (data && data.error) || null
+        };
+    }
+
+    /* Aperçu court et lisible de la réponse reçue (erreur honnête). */
+    function previewOf(text, finish) {
+        const t = String(text || '').replace(/\s+/g, ' ').trim();
+        if (t) return '« ' + t.slice(0, 120) + (t.length > 120 ? '…' : '') + ' »';
+        if (finish === 'length') return 'réponse tronquée (max_tokens)';
+        return 'réponse vide';
+    }
+
     /* Génération d'un plan à partir d'une idée (réseau réel requis :
-       compte connecté + passerelle). Lève une Error au message français. */
+       compte connecté + passerelle. Lève une Error au message français.
+       v3.34.3 : une réponse illisible (JSON absent) est diagnostiquée en
+       console puis RELANCÉE une fois — un échantillon raté en rate souvent
+       un second ; troncature (finish=length) → plus de marge. */
     async function generate(idea, direction) {
         const token = sessionToken();
         if (!token) throw new Error('Connexion requise : connecte-toi pour générer un plan.');
@@ -317,29 +345,53 @@
         const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
         if (cfg.SUPABASE_ANON_KEY) headers.apikey = cfg.SUPABASE_ANON_KEY;
 
-        const res = await fetch(base + '/v1/chat/completions', {
-            method: 'POST',
-            headers: headers,
-            body: JSON.stringify({
-                model: 'agnes-2.5-flash',
-                messages: [
-                    { role: 'system', content: SYSTEM },
-                    { role: 'user', content: promptFor(text, direction) }
-                ],
-                temperature: 0.8,
-                max_tokens: 6000,
-                response_format: { type: 'json_object' }
-            })
-        });
-        if (!res.ok) {
-            let body = '';
-            try { body = await res.text(); } catch (e) {}
-            throw new Error('HTTP ' + res.status + ' — ' + body.slice(0, 160));
+        const ask = async maxTokens => {
+            const res = await fetch(base + '/v1/chat/completions', {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({
+                    model: 'agnes-2.5-flash',
+                    messages: [
+                        { role: 'system', content: SYSTEM },
+                        { role: 'user', content: promptFor(text, direction) }
+                    ],
+                    temperature: 0.8,
+                    max_tokens: maxTokens,
+                    response_format: { type: 'json_object' }
+                })
+            });
+            if (!res.ok) {
+                let body = '';
+                try { body = await res.text(); } catch (e) {}
+                throw new Error('HTTP ' + res.status + ' — ' + body.slice(0, 160));
+            }
+            const data = await res.json();
+            const info = contentOf(data);
+            if (info.error) {
+                const em = (info.error && (info.error.message || info.error.msg)) ||
+                    JSON.stringify(info.error);
+                throw new Error('Passerelle : ' + String(em).slice(0, 160));
+            }
+            return info;
+        };
+
+        let info = await ask(6000);
+        let plan = info.text ? extractJson(info.text) : null;
+        if (!plan) {
+            console.warn('[Motion] Plan IA : réponse illisible — finish=' +
+                (info.finish || '?') + ' · ' + previewOf(info.text, info.finish));
+            info = await ask(info.finish === 'length' ? 8000 : 6000);
+            plan = info.text ? extractJson(info.text) : null;
+            if (!plan) {
+                console.warn('[Motion] Plan IA : seconde réponse illisible — finish=' +
+                    (info.finish || '?') + ' · ' + previewOf(info.text, info.finish));
+            }
         }
-        const data = await res.json();
-        const content = data && data.choices && data.choices[0] &&
-            data.choices[0].message && data.choices[0].message.content;
-        const plan = normalize(extractJson(content), direction);
+        if (!plan) {
+            throw new Error('Réponse illisible : le modèle n’a pas renvoyé de JSON ' +
+                'exploitable (' + previewOf(info.text, info.finish) + '). Réessaie.');
+        }
+        plan = normalize(plan, direction);
         plan.idea = text;
         const v = S().validatePlan(plan);
         if (!v.ok) throw new Error('Plan invalide : ' + v.errors[0]);
@@ -379,5 +431,8 @@
         return plan;
     }
 
-    M.Director = { SYSTEM, promptFor, extractJson, normalize, generate, fromScenario, sessionToken };
+    M.Director = {
+        SYSTEM, promptFor, extractJson, contentOf, previewOf,
+        normalize, generate, fromScenario, sessionToken
+    };
 })();

@@ -2829,17 +2829,38 @@ function pagePlanRaw() {
     w.MediaRecorder = fakeMR21(true);
     let probe21 = await M.Exporter._probeConfig(
         'video/mp4;codecs="avc1.42E01E,mp4a.40.2"', true, false, null, 30);
-    check('sonde : combinaison qui produit des données → OK', probe21 === true);
+    check('sonde : combinaison qui produit des données → OK',
+        !!(probe21 && probe21.ok === true), probe21 && probe21.why);
     w.MediaRecorder = fakeMR21(false);
     probe21 = await M.Exporter._probeConfig('video/mp4', true, false, null, 30);
-    check('sonde : enregistreur muet → échec détecté', probe21 === false);
+    check('sonde : enregistreur muet → échec détecté avec la cause',
+        !!(probe21 && probe21.ok === false && /donnée/.test(probe21.why)),
+        probe21 && probe21.why);
     w.MediaRecorder = function () { throw new Error('mime refusé'); };
     probe21 = await M.Exporter._probeConfig('video/inconnu', true, false, null, 30);
-    check('sonde : mime refusé → échec sans exception', probe21 === false);
+    check('sonde : mime refusé → échec sans exception, cause nommée',
+        !!(probe21 && probe21.ok === false && /mime refusé/.test(probe21.why)),
+        probe21 && probe21.why);
     w.MediaRecorder = fakeMR21(true);
     probe21 = await M.Exporter._probeConfig('video/mp4', true, true,
         { stream: { getAudioTracks: () => [{}] } }, 30);
-    check('sonde : requestFrame + piste audio réels acceptés', probe21 === true);
+    check('sonde : requestFrame + piste audio réels acceptés',
+        !!(probe21 && probe21.ok === true), probe21 && probe21.why);
+    /* v3.34.3 : options alignées sur la vraie session (résolution/débit). */
+    const sCtxOpts21 = w.HTMLCanvasElement.prototype.getContext;
+    let seenSize21 = null;
+    w.HTMLCanvasElement.prototype.getContext = function () {
+        seenSize21 = { w: this.width, h: this.height };
+        return { fillStyle: '', fillRect() {} };
+    };
+    w.MediaRecorder = fakeMR21(true);
+    probe21 = await M.Exporter._probeConfig('video/mp4', false, false, null, 30,
+        { res: { w: 1080, h: 1920 }, bitrate: 7464960, timeslice: 250 });
+    check('sonde : canvas aligné sur la résolution réelle (1080×1920)',
+        !!(probe21 && probe21.ok === true) && seenSize21 &&
+        seenSize21.w === 1080 && seenSize21.h === 1920, JSON.stringify(seenSize21));
+    if (sCtxOpts21 === undefined) delete w.HTMLCanvasElement.prototype.getContext;
+    else w.HTMLCanvasElement.prototype.getContext = sCtxOpts21;
     if (sMR21 === undefined) delete w.MediaRecorder;
     else w.MediaRecorder = sMR21;
     if (sMS21 === undefined) delete w.MediaStream;
@@ -2864,6 +2885,25 @@ function pagePlanRaw() {
         !/audioBitsPerSecond/.test(expSrc21) && /framesFailed/.test(expSrc21));
     check('export : durée réellement encodée renvoyée (frames / fps)',
         /realDuration/.test(expSrc21) && /frames: framesDrawn/.test(expSrc21));
+
+    /* ── v3.34.3 : reprise sans sonde, sonde fidèle, diagnostics ── */
+    check('export : reprise SANS sonde après un zéro octet (config v3.33)',
+        /noProbe/.test(expSrc21) && /nouvelle session SANS sonde/.test(expSrc21) &&
+        /session sans sonde/.test(expSrc21));
+    check('export : message final porte le résultat de la sonde',
+        /cadres dessinés · /.test(expSrc21) && /probeNote/.test(expSrc21));
+    check('export : diagnostic zéro octet complet (piste/enregistreur/canvas)',
+        /zéro octet malgré/.test(expSrc21) && /canvasPerdu=/.test(expSrc21) &&
+        /piste=/.test(expSrc21));
+    check('export : contexte 2D perdu détecté pendant la boucle',
+        /isContextLost/.test(expSrc21) && /Canvas de rendu perdu/.test(expSrc21));
+    check('export : alerte précoce « aucun fragment après 2 s »',
+        /aucun fragment après 2 s/.test(expSrc21));
+    check('export : sonde alignée sur la vraie session (résolution/débit/découpage)',
+        /bitrate: this\.bitrateFor/.test(expSrc21) &&
+        /timeslice: 250/.test(expSrc21) && /probeOpts/.test(expSrc21));
+    check('export : chaque échec de sonde journalisé avec sa cause',
+        /sonde KO — /.test(expSrc21) && /r\.why/.test(expSrc21));
 
     /* film-canvas : clearRect toujours avant les retours prématurés. */
     const fcSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-canvas.js'), 'utf8');
@@ -2896,6 +2936,95 @@ function pagePlanRaw() {
         /max_tokens:\s*6000/.test(fpSrc21));
     check('FilmPlan : sous-cible signalée honnêtement',
         /au lieu de .* demandées/.test(fpSrc21));
+
+    /* ── v3.34.3 : plan IA — diagnostic + relance si réponse illisible ── */
+    const dirSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'core', 'director.js'), 'utf8');
+    check('plan IA : réponse illisible diagnostiquée puis relancée une fois',
+        /Plan IA : réponse illisible/.test(dirSrc21) &&
+        /ask\(info\.finish === 'length' \? 8000 : 6000\)/.test(dirSrc21));
+    check('plan IA : erreur passerelle (corps 200 avec error) affichée telle quelle',
+        /Passerelle : /.test(dirSrc21) && /info\.error/.test(dirSrc21));
+    check('plan IA : contenu en tableau de parties accepté (contentOf)',
+        /Array\.isArray\(text\)/.test(dirSrc21));
+
+    const sFetch21 = w.fetch;
+    const sCfg21 = w.LSV_CONFIG;
+    w.LSV_CONFIG = Object.assign({}, w.LSV_CONFIG || {},
+        { LSV_GATEWAY_URL: 'https://gw.test' });
+    w.localStorage.setItem('lsv4_account', JSON.stringify({ access_token: 'jwt-test' }));
+    const ideaLong21 = 'une idée suffisamment longue pour passer le filtre';
+    let calls21 = [];
+    const bodyOk21 = JSON.stringify({
+        choices: [{ message: { content: fenced }, finish_reason: 'stop' }]
+    });
+    /* a) 1re réponse vide (tronquée) → relance avec plus de marge → OK. */
+    w.fetch = (url, init) => {
+        calls21.push(JSON.parse(init.body));
+        return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(calls21.length === 1
+                ? { choices: [{ message: { content: '' }, finish_reason: 'length' }] }
+                : JSON.parse(bodyOk21))
+        });
+    };
+    const genRetry21 = await Dir.generate(ideaLong21, null).then(p => p).catch(e => e);
+    check('plan IA : réponse vide → relance automatique (2 appels)',
+        !!(genRetry21 && genRetry21.scenes && calls21.length === 2),
+        genRetry21 && genRetry21.message ? genRetry21.message : 'appels=' + calls21.length);
+    check('plan IA : troncature → relance avec max_tokens 8000',
+        calls21.length === 2 && calls21[1].max_tokens === 8000,
+        calls21.length ? calls21[calls21.length - 1].max_tokens : 'aucun');
+    /* b) deux réponses sans JSON → erreur avec aperçu de ce qui est venu. */
+    calls21 = [];
+    w.fetch = () => {
+        calls21.push(1);
+        return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({
+                choices: [{ message: { content: 'Désolé, je ne peux pas produire cela.' },
+                    finish_reason: 'stop' }]
+            })
+        });
+    };
+    const genBad21 = await Dir.generate(ideaLong21, null).then(p => p).catch(e => e);
+    check('plan IA : deux réponses illisibles → erreur avec aperçu réel',
+        !!(genBad21 && /illisible/.test(genBad21.message || '') &&
+            /Désolé/.test(genBad21.message || '')), genBad21 && genBad21.message);
+    check('plan IA : échec double → exactement 2 appels (pas de boucle)',
+        calls21.length === 2, calls21.length);
+    /* c) 200 avec corps {error} → message du fournisseur, pas « illisible ». */
+    calls21 = [];
+    w.fetch = () => {
+        calls21.push(1);
+        return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ error: { message: 'clé invalide' } })
+        });
+    };
+    const genErr21 = await Dir.generate(ideaLong21, null).then(p => p).catch(e => e);
+    check('plan IA : erreur passerelle affichée (une seule tentative)',
+        !!(genErr21 && /Passerelle/.test(genErr21.message || '') &&
+            /clé invalide/.test(genErr21.message || '')) && calls21.length === 1,
+        genErr21 && genErr21.message);
+    /* d) contenu en tableau de parties (format fournisseur) accepté. */
+    calls21 = [];
+    w.fetch = () => {
+        calls21.push(1);
+        return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({
+                choices: [{ message: { content: [{ type: 'text', text: fenced }] },
+                    finish_reason: 'stop' }]
+            })
+        });
+    };
+    const genParts21 = await Dir.generate(ideaLong21, null).then(p => p).catch(e => e);
+    check('plan IA : contenu en tableau de parties → plan valide (1 appel)',
+        !!(genParts21 && genParts21.scenes) && calls21.length === 1,
+        genParts21 && genParts21.message ? genParts21.message : 'appels=' + calls21.length);
+    if (sFetch21 === undefined) delete w.fetch; else w.fetch = sFetch21;
+    if (sCfg21 === undefined) delete w.LSV_CONFIG; else w.LSV_CONFIG = sCfg21;
+    w.localStorage.removeItem('lsv4_account');
 
     /* ── c) Storyboard : chargement plan IA + éléments propres ── */
     const mainSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'main.js'), 'utf8');

@@ -3259,6 +3259,80 @@ mixeur, l'appel `requestFrame` — impossibles à départager à distance.
 
 ---
 
+### 2.59 LSV Motion Studio — v3.34.3 : plan IA relancé, export auto-reprise, repli voix journalisé
+
+Trois retours après la v3.34.2 :
+
+**1. Plan IA → « Réponse illisible » (la génération vidéo, elle,
+marchait).** Le Directeur (`/v1/chat/completions`) recevait parfois une
+réponse sans JSON exploitable et s'arrêtait là, sans dire ce qui était
+arrivé. v3.34.3 :
+
+- **Diagnostic** : chaque réponse illisible est journalisée en console
+  avec son `finish_reason` et un **aperçu du contenu réel** (120
+  caractères) — on voit enfin CE QUE le modèle a répondu ;
+- **Relance automatique** : une seule reprise immédiate (un échantillon
+  raté en rate souvent un second) ; `finish_reason=length` (troncature)
+  → relance avec `max_tokens: 8000` au lieu de 6000 ;
+- **Corps `{error}` en 200** (passerelle/fournisseur) → message du
+  fournisseur affiché tel quel (« Passerelle : … »), jamais déguisé en
+  « illisible » ;
+- **Formats acceptés** : contenu en tableau de parties
+  (`[{type:'text',text:…}]`) joints en texte via `contentOf` ;
+- Si les deux tentatives échouent, l'erreur finale **montre ce qui est
+  venu** (« … (« Désolé, je ne peux pas… »). Réessaie suffit souvent.
+
+**2. Export : toujours « Aucune donnée produite (1969 cadres
+dessinés) ».** La sonde existait mais n'était pas une répétition fidèle
+(64 px / 500 kbit contre 1080×1920 / 7,4 Mbit) et ne testait pas son
+propre effet. v3.34.3 :
+
+- **Sonde alignée** : le canvas de sonde prend la **vraie résolution**,
+  le **vrai débit** (`bitrateFor`) et le **même découpage** (250 ms) que
+  la session réelle — elle répète ce qui va se passer ;
+- **Chaque échec de sonde est journalisé** avec sa cause
+  (« sonde KO — <mime> audio=… rf=… : aucune donnée produite ») ;
+- **Auto-reprise sans sonde** : si la session réelle rend zéro octet,
+  une **deuxième session démarre automatiquement, SANS sonde, en config
+  v3.33** (canvas neuf) — si elle produit un fichier, la sonde était le
+  problème ; si elle échoue aussi, le message final porte
+  « … cadres dessinés · sans sonde » ;
+- **Diagnostic complet au zéro octet** (console) : état de la piste
+  vidéo, état de l'enregistreur, contexte 2D perdu ou non, résultat de
+  la sonde ;
+- **Contexte 2D perdu détecté** en boucle (les dessins deviennent des
+  no-ops silencieux) → erreur expliquée « Canvas de rendu perdu
+  (mémoire graphique) » au lieu d'un mystère ;
+- **Alerte précoce** : « aucun fragment après 2 s » en console, sans
+  attendre la fin de l'export.
+
+**3. Voix off : quelle IA ? pourquoi la voix féminine du navigateur ?**
+Réponse au rapport : la voix off utilise **Piper TTS — un modèle local
+qui tourne DANS le navigateur** (WebAssembly, voix françaises
+téléchargées une fois depuis HuggingFace puis mises en cache) : aucune
+IA cloud, aucun quota, aucune clé. Si tu entends la voix féminine du
+système (Amélie), c'est que **Piper a échoué et que le repli
+automatique a pris la voix du navigateur**. v3.34.3 écrit **la cause du
+repli au journal** (« Voix off : repli sur la voix du navigateur —
+<raison> ») en plus du badge de la carte Voix : la raison exacte
+(chargement du module, modèle, réseau) est désormais visible sans
+ouvrir la console. Les voix masculines Piper (Tom, Gilles) restent
+choisissables dans l'atelier de voix.
+
+- **Tests** : `motion.test.js` **665 → 682** (contrôles sonde adaptés à
+  `{ok, why}` + canvas aligné 1080×1920 ; contrôles source v3.34.3
+  reprise/sonde fidèle/diagnostic ; 4 tests runtime du plan IA avec
+  fetch simulé : relance après troncature (max_tokens 8000), échec
+  double → 2 appels exactement, corps `{error}` affiché en 1 tentative,
+  contenu en tableau de parties → plan valide).
+
+**Vérifié** : `npm test` **2138/2138** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **682**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (tout est côté client).
+
+---
+
 ## 3. Installation locale
 
 ```bash
