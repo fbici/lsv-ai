@@ -802,10 +802,14 @@ function pagePlanRaw() {
     /* ── Structure de la page ── */
     check('panneaux d\'édition présents',
         ['mo-props-body', 'mo-tl-track',
-            'mo-tl-playhead', 'mo-save', 'mo-projects', 'mo-export', 'mo-import',
+            'mo-tl-playhead', 'mo-save', 'mo-projects', 'mo-films',
             'mo-undo', 'mo-redo', 'mo-scene-add', 'mo-scene-up', 'mo-scene-down',
             'mo-scene-del'
         ].every(id => !!w.document.getElementById(id)));
+    check('sécurité : export/import JSON du plan absents de l\'UI (v3.34.1)',
+        !w.document.getElementById('mo-export') &&
+        !w.document.getElementById('mo-import') &&
+        !w.document.getElementById('mo-import-label'));
     check('panneau Personnages retiré de l\'UI (Sprint 9)',
         !w.document.getElementById('mo-chars-list') &&
         !w.document.getElementById('mo-char-add') &&
@@ -2022,8 +2026,8 @@ function pagePlanRaw() {
     check('repli : bascule AVANT le groupe extra (menu en surimpression)',
         !!tog17 && !!extra17 &&
         (tog17.compareDocumentPosition(extra17) & w.Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
-    check('repli : actions secondaires regroupées (sauvegarde/projets/export/import)',
-        !!extra17 && ['mo-save', 'mo-projects', 'mo-export', 'mo-import']
+    check('repli : actions secondaires regroupées (sauvegarde/projets/vidéos)',
+        !!extra17 && ['mo-save', 'mo-projects', 'mo-films']
             .every(id => !!extra17.querySelector('#' + id)));
     check('repli : groupe FERMÉ par défaut, bascule cohérente',
         !!tog17 && extra17.hasAttribute('hidden') &&
@@ -2774,10 +2778,20 @@ function pagePlanRaw() {
        PROPRE, PROPRIÉTÉS « IDÉES », RENDU LISIBLE, VOIX NAVIGATEUR ═══ */
     console.log('\n=== 21. EXPORT / SCÈNES / STORYBOARD / IDÉES / RENDU / VOIX (v3.34) ===');
 
-    /* ── a) Export : capture pilotée par le dessin + garde-fous ── */
+    /* ── a) Export : capture fiable + garde-fous ── */
     const expSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
-    check('export : captureStream(0) + requestFrame (frame = dessin réussi)',
-        /captureStream\(0\)/.test(expSrc21) && /requestFrame/.test(expSrc21));
+    check('export : capture automatique captureStream(fps) + requestFrame de synchro',
+        /captureStream\(fps\)/.test(expSrc21) && /requestFrame/.test(expSrc21) &&
+        !/captureStream\(0\)/.test(expSrc21));
+    check('export : aucun cadre dessiné → erreur F12 (diagnostic distinct)',
+        /aucun cadre n’a été dessiné/.test(expSrc21) &&
+        /console, F12/.test(expSrc21));
+    check('export : données absentes → erreur honnête avec compteur de cadres',
+        /Aucune donnée produite par le navigateur/.test(expSrc21) &&
+        /cadres dessinés/.test(expSrc21) &&
+        !/format non supporté/.test(expSrc21));
+    check('export : échec de rasterisation storyboard journalisé (console)',
+        /rasterisation du[\s\S]{0,120}storyboard impossible/.test(expSrc21));
     check('export : onglet masqué refusé au démarrage (visibilityState)',
         /visibilityState === 'hidden'/.test(expSrc21) &&
         /Onglet en arrière-plan/.test(expSrc21));
@@ -2834,6 +2848,11 @@ function pagePlanRaw() {
         /setLoading\(true, 'Plan \(IA\)…'\)/.test(mainSrc21));
     check('setPlan : carte Propriétés dépliée (vue Idées visible)',
         /applyFold\(propsCard, false\)/.test(mainSrc21));
+    check('sécurité : plus aucun câblage export/import JSON dans main.js',
+        !/exportProject/.test(mainSrc21) &&
+        !/getElementById\('mo-export'\)/.test(mainSrc21) &&
+        !/getElementById\('mo-import'\)/.test(mainSrc21) &&
+        !/importJson/.test(mainSrc21));
 
     const engPlan21 = M.Director.normalize(fixtureRaw(), { format: '16:9' });
     const engScene21 = engPlan21.scenes[0];

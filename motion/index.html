@@ -68,15 +68,8 @@
                 <select id="mo-films" class="mo-projects" aria-label="Vidéos générées">
                     <option value="">Mes vidéos…</option>
                 </select>
-                <button type="button" class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-export"
-                    title="Exporter le plan en JSON">
-                    <span class="ms">download</span> Exporter
-                </button>
-                <label class="mo-btn mo-btn-ghost mo-btn-sm" id="mo-import-label"
-                    title="Importer un plan JSON">
-                    <span class="ms">upload</span> Importer
-                    <input type="file" id="mo-import" accept="application/json,.json" hidden>
-                </label>
+                <!-- v3.34.1 (sécurité) : export/import JSON du plan retirés —
+                     aucun téléchargement de données internes depuis l'UI. -->
             </div>
         </div>
     </header>
@@ -169,7 +162,7 @@
                 </button>
                 <div class="mo-hint" id="mo-hint">
                     La génération IA nécessite un compte connecté (passerelle LSV,
-                    quota chat). Tu peux aussi importer un plan JSON existant.
+                    quota chat).
                 </div>
             </div>
 

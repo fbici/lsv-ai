@@ -443,28 +443,6 @@
         return setPlan(plan, 'projet enregistré');
     }
 
-    function exportProject() {
-        if (!state.plan) return null;
-        try {
-            const json = M.ProjectStorage.exportJson(state.plan);
-            /* Téléchargement best-effort (jsdom n'a pas de Blob URL). */
-            try {
-                const blob = new Blob([json], { type: 'application/json' });
-                const a = document.createElement('a');
-                a.href = URL.createObjectURL(blob);
-                a.download = (state.plan.name || 'plan') + '.lsvmotion.json';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-            } catch (e) { /* export texte seulement */ }
-            log('Plan exporté en JSON (' + json.length + ' octets).', 'ok');
-            return json;
-        } catch (e) {
-            setError(e);
-            return null;
-        }
-    }
-
     /* ── Export vidéo (Sprint 6) ─────────────────────────────────────────── */
     /* Ouvre la boîte d'export en lui passant un stage « vivant » : les
        getters évitent une référence périmée si l'UI est reconstruite.
@@ -506,9 +484,7 @@
         const save = document.getElementById('mo-save');
         const sel = document.getElementById('mo-projects');
         const filmsSel = document.getElementById('mo-films');
-        const exp = document.getElementById('mo-export');
         const expVid = document.getElementById('mo-export-video');
-        const imp = document.getElementById('mo-import');
         if (save) save.addEventListener('click', saveProject);
         if (sel) sel.addEventListener('change', () => {
             if (sel.value) openProject(sel.value);
@@ -516,23 +492,7 @@
         if (filmsSel) filmsSel.addEventListener('change', () => {
             if (filmsSel.value) openFilm(filmsSel.value);
         });
-        if (exp) exp.addEventListener('click', exportProject);
         if (expVid) expVid.addEventListener('click', videoExport);
-        if (imp) imp.addEventListener('change', () => {
-            const file = imp.files && imp.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = () => {
-                try {
-                    const plan = M.ProjectStorage.importJson(String(reader.result));
-                    setPlan(plan, 'importé');
-                    log('Plan importé : « ' + plan.name + ' »', 'ok');
-                } catch (e) {
-                    setError(e);
-                }
-            };
-            reader.readAsText(file);
-        });
         refreshProjectsSelect();
         refreshFilmsSelect();
     }
@@ -1309,9 +1269,10 @@
        affiché conditionnellement via mo-card-hidden), état persisté par
        carte ; secondaires repliés par défaut (Propriétés, Journal,
        Personnages), Propriétés auto-ouverte au clic sur une couche.
-       Topbar : Enregistrer / projets / Exporter / Importer regroupés
+       Topbar : Enregistrer / projets / vidéos regroupés
        derrière une bascule persistée, « Exporter la vidéo » toujours
-       visible. */
+       visible. (v3.34.1 : l'export/import JSON du plan a été retiré —
+       plus aucun téléchargement de données internes depuis l'UI.) */
     const FOLD_STORE = 'lsv-motion-folds';
     const TOPBAR_STORE = 'lsv-motion-topbar';
     const FOLD_DEFAULT = ['mo-props-card', 'mo-log-card'];
@@ -1441,7 +1402,7 @@
         state, init, setPlan, renderScene, renderSceneList, buildSlots, showSlot,
         directionFromForm, log, setError, generate, syncTransport,
         mutate, undo, redo, ctx, selectScene, selectLayerFromEvent,
-        saveProject, openProject, exportProject, refreshProjectsSelect, syncUndoButtons,
+        saveProject, openProject, refreshProjectsSelect, syncUndoButtons,
         renderVoice, trackLabel, generateVoiceScene, generateVoiceAll, videoExport, track,
         generateVideo, wireGenerateVideo, applyVoicePick,
         activeTl, destroyFilm, wireFilm,

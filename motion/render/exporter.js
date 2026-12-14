@@ -130,29 +130,27 @@
             }
 
             /* ── Flux vidéo ──
-               v3.34 : captureStream(0) + requestFrame() après CHAQUE dessin
-               réussi — la capture suit le dessin, pas les étapes de rendu de
-               la page (gelées en arrière-plan). Repli sur captureStream(fps)
-               si requestFrame n'existe pas (anciens navigateurs). */
+               v3.34.1 : captureStream(fps) automatique — la seule voie qui
+               produise réellement des données ici (la capture manuelle frame
+               par frame laissait l'enregistreur sans aucune frame dans
+               certains navigateurs → fichier vide « Aucune donnée produite »).
+               requestFrame() reste appelé après chaque dessin réussi : synchro
+               supplémentaire quand le navigateur l'expose, sans effet sinon. */
             let videoStream;
-            let manualFrames = false;
+            let requestFrameFn = null;
             try {
-                videoStream = canvas.captureStream(0);
+                videoStream = canvas.captureStream(fps);
                 const vt = videoStream.getVideoTracks()[0];
-                if (vt && typeof vt.requestFrame === 'function') manualFrames = true;
-                else { videoStream.getTracks().forEach(t => t.stop()); videoStream = canvas.captureStream(fps); }
-            } catch (e) {
-                try { videoStream = canvas.captureStream(fps); }
-                catch (e2) {
-                    this._running = false;
-                    return { ok: false, error: 'Capture du canvas impossible.' };
+                if (vt && typeof vt.requestFrame === 'function') {
+                    requestFrameFn = () => vt.requestFrame();
                 }
+            } catch (e) {
+                this._running = false;
+                return { ok: false, error: 'Capture du canvas impossible.' };
             }
             const pushFrame = () => {
-                if (!manualFrames) return;
-                const vt = videoStream.getVideoTracks()[0];
-                try { if (vt && typeof vt.requestFrame === 'function') vt.requestFrame(); }
-                catch (e) { /* frame suivante */ }
+                if (!requestFrameFn) return;
+                try { requestFrameFn(); } catch (e) { /* frame suivante */ }
             };
 
             /* ── Audio : mêmes <audio> que l'aperçu, branchés sur le mixeur
@@ -318,7 +316,13 @@
                             try {
                                 const ok = await M.SVGToCanvas.drawSlot(ctx, slot, res.w, res.h);
                                 drew = ok !== false;
-                                if (!drew) framesFailed += 1;
+                                if (!drew) {
+                                    framesFailed += 1;
+                                    if (framesFailed <= 3) {
+                                        console.warn('[Motion] Export : rasterisation du ' +
+                                            'storyboard impossible (scene ' + (idx + 1) + ')');
+                                    }
+                                }
                             } catch (e) {
                                 framesFailed += 1;
                                 if (framesFailed <= 3) {
@@ -370,7 +374,20 @@
             if (recorderFatal) return { ok: false, error: recorderFatal };
             if (this._cancelled) return { ok: false, cancelled: true };
             if (!chunks.length) {
-                return { ok: false, error: 'Aucune donnée produite (format non supporté ?).' };
+                if (framesDrawn === 0) {
+                    return {
+                        ok: false,
+                        error: 'Export impossible : aucun cadre n’a été dessiné ' +
+                            '(détails dans la console, F12). Corige le rendu ' +
+                            'de la scène puis réessaie.'
+                    };
+                }
+                return {
+                    ok: false,
+                    error: 'Aucune donnée produite par le navigateur (' +
+                        framesDrawn + ' cadres dessinés). Réessaie ou ' +
+                        'change de navigateur.'
+                };
             }
             const blob = new Blob(chunks, { type: caps.bestMime.split(';')[0] });
 

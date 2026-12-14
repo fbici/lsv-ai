@@ -3180,6 +3180,45 @@ la v3.33.0).
 
 ---
 
+### 2.57 LSV Motion Studio — v3.34.1 : export vidéo qui produit un vrai fichier, fin de l'export/import JSON
+
+Suite du rapport après la v3.34.0 (« Aucune donnée produite », aucun
+bouton de téléchargement, export JSON de la vidéo jugé risqué pour le
+système).
+
+- **Capture vidéo rétablie** : la capture « manuelle » (compteur de
+  frames) ajoutée en v3.34 laissait l'enregistreur sans aucune frame
+  dans certains navigateurs → MediaRecorder rendait **zéro donnée** («
+  Aucune donnée produite » et donc aucun bouton de téléchargement).
+  Retour à **`captureStream(fps)` automatique** (la voie qui produisait
+  déjà des fichiers) + `requestFrame()` après chaque dessin réussi en
+  supplément de synchro quand le navigateur l'expose.
+- **Erreurs qui expliquent vraiment** : fini « format non supporté ? » —
+  deux diagnostics distincts : « aucun cadre n'a été dessiné (détails
+  dans la console, F12) » (rasterisation du storyboard échoue : échec
+  journalisé par scène dans la console) ou « Aucune donnée produite par
+  le navigateur (N cadres dessinés) » ; les garde-fous onglet masqué /
+  fichier dérisoire restent en place.
+- **Sécurité : export/import JSON du plan retirés** — les boutons
+  « Exporter » / « Importer » de la topbar téléchargeaient/chargeaient
+  le JSON complet du plan (structure interne, prompts, idées) : supprimés
+  de l'UI et de `main.js` (`exportProject` + câblage du fichier), la
+  mention « Tu peux aussi importer un plan JSON existant » disparaît.
+  `ProjectStorage.exportJson/importJson` restent en couche stockage
+  (testés, **aucune commande dans l'interface**). Les sauvegardes
+  « Enregistrer » / « Mes projets… » (localStorage) sont inchangées.
+- **Tests** : `motion.test.js` **653 → 658** (§21 mis à jour : capture
+  `captureStream(fps)` sans compteur manuel, diagnostics F12/compteur,
+  journal rasterisation ; nouveaux : boutons JSON absents du DOM, aucun
+  câblage export/import JSON dans `main.js`).
+
+**Vérifié** : `npm test` **2114/2114** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **658**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (tout est côté client).
+
+---
+
 ## 3. Installation locale
 
 ```bash
