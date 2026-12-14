@@ -3333,6 +3333,65 @@ choisissables dans l'atelier de voix.
 
 ---
 
+### 2.60 LSV Motion Studio — v3.34.4 : reprise sans audio, diagnostic embarqué
+
+Retour après la v3.34.3 : l'export échoue **encore** — « Aucune donnée
+produite par le navigateur (2353 cadres dessinés · sans sonde) ». Les
+deux sessions (avec sonde puis sans sonde, config v3.33) ont rendu zéro
+octet : **la sonde n'est donc pas la cause** — le pipeline
+MediaRecorder s'enraye dans les deux cas, et la console (F12) manque
+pour trancher. Nouveau suspect identifié en revue de code : avec une
+voix off « navigateur » (aucun `blobKey`), **aucun élément `<audio>`
+n'est branché sur le mixeur** — `AudioMixer.connectExport()` crée
+quand même une `MediaStreamDestination` **sans aucune entrée**, et sa
+piste audio part dans le même `MediaStream` que la vidéo. Un encodeur
+qui reçoit une piste muette peut ne produire **aucun octet du tout** —
+et la sonde (300 ms, éléments en pause) ne le voit pas toujours.
+v3.34.4 :
+
+- **Reprise SANS AUDIO automatique** : à 3 s, si l'enregistreur émet
+  des événements `dataavailable` mais **zéro octet** (état que la
+  sonde ne détecte pas), l'export s'arrête proprement et **relance une
+  session en vidéo seule** (`noAudio`) — le fichier sort muet mais il
+  sort ;
+- **Compteur de fragments** : `frag N×M` (N événements reçus × M
+  fragments retenus) — on voit enfin si l'enregistreur ne reçoit rien
+  (N=0) ou reçoit des zéros (N>0, M=0) ;
+- **Première peinture avant la capture** : le canvas reçoit un pixel
+  (noir + premier cadre) **avant** `captureStream()` — certaines
+  versions de navigateur n'émettent rien tant que le canvas n'a jamais
+  été peint (la sonde le faisait, la vraie session non) ;
+- **Piste de capture morte → arrêt rapide** : `readyState === 'ended'`
+  après 3 s → erreur expliquée « Piste de capture vidéo terminée
+  (…) change de navigateur » au lieu d'un export de 78 s voué à
+  l'échec ;
+- **Journal de démarrage** : une ligne console (« Export : session
+  avec/sonde [SANS AUDIO] — mime · résolution@fps · audio=… ·
+  piste=… · réglages ») contient la moitié du diagnostic ;
+- **État figé à l'arrêt** : l'état de l'enregistreur est relevé
+  **avant** `rec.stop()` (après, le navigateur répond « inactive » et
+  l'information est perdue) ;
+- **Message d'erreur autonome** : le message final porte désormais
+  fragments, piste, enregistreur, contexte perdu et résultat de la
+  sonde — **colle tel quel, sans ouvrir la console** ;
+- **Erreur enregistreur nommée** : `e.error.name` (ex. `NotSupportedError`)
+  journalisée et intégrée au message.
+
+- **Tests** : `motion.test.js` **682 → 689** (contrôles source
+  v3.34.4 : compteur fragments, première peinture, reprise sans audio,
+  piste morte, état figé, journal de démarrage, erreur nommée).
+
+**Vérifié** : `npm test` **2145/2145** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **689**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (tout est côté client).
+
+**À l'utilisateur** : coller le message d'erreur exact (il contient
+désormais tout le diagnostic) + dire **quel navigateur et quelle
+version**.
+
+---
+
 ## 3. Installation locale
 
 ```bash

@@ -111,6 +111,7 @@
             this._running = true;
             this._cancelled = false;
             const noProbe = !!(flags && flags.noProbe);
+            const noAudio = !!(flags && flags.noAudio);
 
             const caps = M.Capability.detect();
             const duration = this.durationOf(plan);
@@ -167,9 +168,10 @@
             let chosen = null;
             let probeLog = '';
             if (noProbe) {
-                chosen = { mime: caps.bestMime, audio: true, rf: false };
-                console.log('[Motion] Export : session sans sonde ' +
-                    '(config v3.33 : ' + chosen.mime + ')');
+                chosen = { mime: caps.bestMime, audio: !noAudio, rf: false };
+                console.log('[Motion] Export : session sans sonde' +
+                    (noAudio ? ' SANS AUDIO' : '') +
+                    ' (config v3.33 : ' + chosen.mime + ')');
             } else {
                 const probeOpts = {
                     res: res,
@@ -209,6 +211,16 @@
 
             /* ── Flux vidéo : créée APRÈS la sonde (la config gagnante
                décide de requestFrame). captureStream(fps) automatique. ── */
+            /* Première peinture AVANT la capture (la sonde le fait aussi) :
+               certaines versions de navigateur n'émettent rien tant que le
+               canvas n'a jamais reçu le moindre pixel. */
+            try {
+                ctx.fillStyle = '#000000';
+                ctx.fillRect(0, 0, res.w, res.h);
+                if (typeof stage.drawFrame === 'function') {
+                    await stage.drawFrame(ctx, 0, res);
+                }
+            } catch (e) { /* la boucle redessinera au premier tick */ }
             let videoStream;
             let requestFrameFn = null;
             try {
@@ -258,13 +270,44 @@
                 return { ok: false, error: 'Initialisation de l’enregistreur impossible.' };
             }
 
+            /* Journal de démarrage : la moitié du diagnostic tient dans
+               cette ligne (mime, résolution, audio, piste, réglages). */
+            try {
+                const vt0 = videoStream.getVideoTracks()[0];
+                let sett = '';
+                if (vt0 && typeof vt0.getSettings === 'function') {
+                    try {
+                        const s0 = vt0.getSettings() || {};
+                        if (s0.width) {
+                            sett = ' · ' + s0.width + '×' + s0.height +
+                                (s0.frameRate ? '@' + Math.round(s0.frameRate) : '');
+                        }
+                    } catch (e) { /* settings indisponibles */ }
+                }
+                console.log('[Motion] Export : session ' +
+                    (noProbe ? 'sans sonde' : 'avec sonde') +
+                    (noAudio ? ' SANS AUDIO' : '') + ' — ' + outMime +
+                    ' · ' + res.w + '×' + res.h + '@' + fps +
+                    ' · audio=' + !audioSkipped + ' · piste=' +
+                    (vt0 ? vt0.readyState : 'aucune') +
+                    (vt0 && vt0.muted ? ' (muted)' : '') + sett);
+            } catch (e) { /* diagnostic best-effort */ }
+
             const chunks = [];
-            recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+            let dataEvents = 0;
+            recorder.ondataavailable = e => {
+                dataEvents += 1;
+                if (e.data && e.data.size) chunks.push(e.data);
+            };
             let recorderFatal = null;
             const finished = new Promise(resolve => {
                 recorder.onstop = () => resolve();
-                recorder.onerror = () => {
-                    recorderFatal = 'L’enregistreur a rencontré une erreur. Réessaie ' +
+                recorder.onerror = e => {
+                    const en = e && e.error && e.error.name ? e.error.name : '';
+                    console.warn('[Motion] Export : erreur enregistreur' +
+                        (en ? ' (' + en + ')' : ''), e && e.error);
+                    recorderFatal = 'L’enregistreur a rencontré une erreur' +
+                        (en ? ' (' + en + ')' : '') + '. Réessaie ' +
                         '(onglet visible, sans autre onglet en lecture).';
                     resolve();
                 };
@@ -292,8 +335,15 @@
                 return 0;
             };
 
+            /* État de l'enregistreur figé À L'ARRÊT (après `rec.stop()` le
+               navigateur bascule en « inactive » et efface l'information). */
+            let recState = '';
             const stopRecording = () => {
                 this._pauseAudio(audioTracks);
+                try {
+                    const st = recorder && recorder.state;
+                    if (st && st !== 'inactive') recState = st;
+                } catch (e) { /* état indisponible */ }
                 try { recorder.stop(); } catch (e) { /* déjà arrêté */ }
             };
 
@@ -329,6 +379,7 @@
                silence — journal + compteur, et un export sans aucune frame
                est refusé (le fichier de 184 Ko du passé). */
             let fatal = null;
+            let restartNoAudio = false;
             let framesDrawn = 0;
             let framesFailed = 0;
             let hiddenSkipped = 0;
@@ -435,7 +486,49 @@
                         } catch (e) { vts = 'inconnu'; }
                         console.warn('[Motion] Export : aucun fragment après 2 s ' +
                             '— piste=' + vts + ' · enregistreur=' +
-                            (recorder && recorder.state));
+                            (recorder && recorder.state) +
+                            ' · événements=' + dataEvents);
+                    }
+
+                    /* ── Zéro fragment après 3 s : pipeline bloqué, on
+                       tranche vite (plus d'export de 78 s pour rien) ── */
+                    if (elapsed > 3 && chunks.length === 0) {
+                        let deadTrack = false;
+                        try {
+                            const vtd = videoStream && videoStream.getVideoTracks &&
+                                videoStream.getVideoTracks()[0];
+                            deadTrack = !vtd || vtd.readyState === 'ended';
+                        } catch (e) { deadTrack = true; }
+                        if (deadTrack) {
+                            fatal = 'Piste de capture vidéo terminée après ' +
+                                Math.round(elapsed) + ' s : réessaie (onglet ' +
+                                'visible) ou change de navigateur.';
+                            stopRecording();
+                            return;
+                        }
+                        if (dataEvents > 0) {
+                            /* L'enregistreur émet des événements mais ZÉRO
+                               octet : la piste audio du mixeur est le suspect
+                               (destination sans entrée quand aucun élément
+                               n'est branché — la sonde ne le voit pas, ses
+                               éléments sont en pause). Reprise en vidéo seule. */
+                            if (!noAudio) {
+                                restartNoAudio = true;
+                                console.warn('[Motion] Export : encodeur muet ' +
+                                    'malgré ' + dataEvents + ' événements — ' +
+                                    'nouvelle session SANS AUDIO');
+                                stopRecording();
+                                return;
+                            }
+                            fatal = 'L’enregistreur émet sans produire d’octet ' +
+                                '(audio déjà retiré) : réessaie ou change de ' +
+                                'navigateur.';
+                            stopRecording();
+                            return;
+                        }
+                        /* dataEvents === 0 : un multiplexeur peut bufferiser
+                           jusqu'au stop (MP4) — on laisse tourner, l'avertissement
+                           2 s reste en console. */
                     }
 
                     if (onProgress) {
@@ -465,14 +558,17 @@
                     videoStream.getVideoTracks()[0];
                 vtState = vt ? (vt.readyState || 'inconnu') : 'aucune';
             } catch (e) { vtState = 'inconnu'; }
-            let recState = '';
-            try { recState = recorder && recorder.state ? recorder.state : '?'; }
-            catch (e) { recState = '?'; }
             this._pauseAudio(audioTracks);
             this._cleanup(videoStream, audioTracks);
             if (M.AudioMixer) M.AudioMixer.disconnectExport();
             this._running = false;
 
+            /* Reprise v3.34.4 : encodeur muet → nouvelle session SANS AUDIO
+               (la piste du mixeur sans entrée est le suspect principal). */
+            if (restartNoAudio && !this._cancelled) {
+                return await this.export(plan, onProgress, stage,
+                    { noProbe: true, noAudio: true });
+            }
             if (fatal) return { ok: false, error: fatal };
             if (recorderFatal) return { ok: false, error: recorderFatal };
             if (this._cancelled) return { ok: false, cancelled: true };
@@ -488,10 +584,14 @@
                 let ctxLost = false;
                 try { ctxLost = !!(ctx && ctx.isContextLost && ctx.isContextLost()); }
                 catch (e) { ctxLost = false; }
-                const probeNote = noProbe ? 'sans sonde' : ('sonde ' + probeLog + ' OK');
+                const probeNote = noProbe
+                    ? (noAudio ? 'sans sonde, sans audio' : 'sans sonde')
+                    : ('sonde ' + probeLog + ' OK');
+                const fragNote = 'frag ' + dataEvents + '×' + chunks.length +
+                    ' · piste=' + vtState + ' · enr=' + recState +
+                    ' · canvasPerdu=' + ctxLost;
                 console.warn('[Motion] Export : zéro octet malgré ' + framesDrawn +
-                    ' cadres — piste=' + vtState + ' · enregistreur=' + recState +
-                    ' · canvasPerdu=' + ctxLost + ' · ' + probeNote);
+                    ' cadres — ' + fragNote + ' · ' + probeNote);
                 /* Reprise v3.34.3 : la session SANS sonde (config v3.33,
                    canvas neuf) tranche — si elle produit un fichier, la
                    sonde était le problème ; sinon l'état ci-dessus dit où. */
@@ -504,7 +604,7 @@
                     ok: false,
                     error: 'Aucune donnée produite par le navigateur (' +
                         framesDrawn + ' cadres dessinés · ' + probeNote +
-                        '). Réessaie ou change de navigateur.'
+                        ' · ' + fragNote + '). Réessaie ou change de navigateur.'
                 };
             }
             const blob = new Blob(chunks, { type: outMime.split(';')[0] });

@@ -2905,6 +2905,23 @@ function pagePlanRaw() {
     check('export : chaque échec de sonde journalisé avec sa cause',
         /sonde KO — /.test(expSrc21) && /r\.why/.test(expSrc21));
 
+    /* ── v3.34.4 : diagnostic embarqué + reprise sans audio ── */
+    check('export : fragments comptés (événements vs octets réels)',
+        /dataEvents/.test(expSrc21) && /frag /.test(expSrc21));
+    check('export : première peinture du canvas avant la capture',
+        /Première peinture AVANT la capture/.test(expSrc21));
+    check('export : encodeur muet → reprise SANS AUDIO automatique',
+        /restartNoAudio/.test(expSrc21) && /SANS AUDIO/.test(expSrc21) &&
+        /noAudio: true/.test(expSrc21));
+    check('export : piste de capture morte → arrêt rapide expliqué',
+        /Piste de capture vidéo terminée/.test(expSrc21));
+    check('export : état enregistreur figé à l’arrêt (avant rec.stop)',
+        /st !== \'inactive\'/.test(expSrc21));
+    check('export : journal de démarrage (mime/résolution/audio/piste)',
+        /Export : session /.test(expSrc21) && /getSettings/.test(expSrc21));
+    check('export : erreur enregistreur avec nom (e.error.name)',
+        /erreur enregistreur/.test(expSrc21) && /e\.error\.name/.test(expSrc21));
+
     /* film-canvas : clearRect toujours avant les retours prématurés. */
     const fcSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-canvas.js'), 'utf8');
     const iDraw21 = fcSrc21.indexOf('function draw(ctx, film, t, res)');
