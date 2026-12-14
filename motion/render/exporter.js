@@ -129,22 +129,70 @@
                 return { ok: false, error: 'Canvas indisponible : dessin impossible.' };
             }
 
-            /* ── Flux vidéo ──
-               v3.34.1 : captureStream(fps) automatique — la seule voie qui
-               produise réellement des données ici (la capture manuelle frame
-               par frame laissait l'enregistreur sans aucune frame dans
-               certains navigateurs → fichier vide « Aucune donnée produite »).
-               requestFrame() reste appelé après chaque dessin réussi : synchro
-               supplémentaire quand le navigateur l'expose, sans effet sinon. */
+            /* ── Audio : mêmes <audio> que l'aperçu, branchés sur le mixeur
+               puis sur le bus d'export (flux réel, jamais simulé) ── */
+            const audioTracks = this._prepareAudio(plan);
+            let audioDest = null;
+            if (M.AudioMixer && M.AudioMixer.supported()) {
+                audioDest = M.AudioMixer.connectExport();
+            }
+            /* Contexte Web Audio : reprise explicite AVANT la sonde — une
+               piste muette (contexte suspendu) peut vider le fichier. */
+            if (M.AudioMixer && M.AudioMixer.ctx && M.AudioMixer.ctx.state === 'suspended') {
+                try { await M.AudioMixer.ctx.resume(); } catch (e) { /* la sonde tranchera */ }
+            }
+
+            /* ── Sonde d'enregistrement (v3.34.2) ──────────────────────────
+               MediaRecorder peut rendre ZÉRO octet alors que le dessin a
+               réussi (« 2140 cadres dessinés, Aucune donnée produite ») :
+               conteneur, piste audio ou requestFrame en sont les causes
+               possibles. On teste les combinaisons en moins d'une seconde
+               AVANT les minutes d'encodage et on garde la première qui
+               produit réellement des données. Aucune sonde concluante →
+               repli sur la configuration v3.33 (connue pour produire un
+               fichier) ; les garde-fous de fin restent juge. */
+            const attempts = [];
+            const mimes = (caps.recordingMimes || []).slice(0, 2).map(c => c.mime);
+            if (!mimes.length && caps.bestMime) mimes.push(caps.bestMime);
+            mimes.forEach((mime, i) => {
+                attempts.push({ mime: mime, audio: true, rf: false });
+                if (i === 0) attempts.push({ mime: mime, audio: true, rf: true });
+                attempts.push({ mime: mime, audio: false, rf: false });
+            });
+            let chosen = null;
+            for (const att of attempts) {
+                if (await this._probeConfig(att.mime, att.audio, att.rf, audioDest, fps)) {
+                    chosen = att;
+                    break;
+                }
+            }
+            if (!chosen) {
+                chosen = { mime: caps.bestMime, audio: true, rf: false };
+                console.warn('[Motion] Export : sonde sans résultat — repli ' +
+                    'sur la config v3.33 (les garde-fous de fin trancheront)');
+            }
+            const outMeta = (caps.recordingMimes || [])
+                .filter(c => c.mime === chosen.mime)[0] || {};
+            const outMime = chosen.mime;
+            const outExt = outMeta.ext || caps.bestExt;
+            const outLabel = outMeta.label || caps.bestLabel;
+            const audioSkipped = !chosen.audio;
+            console.log('[Motion] Export : sonde — ' + chosen.mime +
+                ' · audio=' + chosen.audio + ' · requestFrame=' + chosen.rf);
+
+            /* ── Flux vidéo : créée APRÈS la sonde (la config gagnante
+               décide de requestFrame). captureStream(fps) automatique. ── */
             let videoStream;
             let requestFrameFn = null;
             try {
                 videoStream = canvas.captureStream(fps);
                 const vt = videoStream.getVideoTracks()[0];
-                if (vt && typeof vt.requestFrame === 'function') {
+                if (chosen.rf && vt && typeof vt.requestFrame === 'function') {
                     requestFrameFn = () => vt.requestFrame();
                 }
             } catch (e) {
+                this._pauseAudio(audioTracks);
+                if (M.AudioMixer) M.AudioMixer.disconnectExport();
                 this._running = false;
                 return { ok: false, error: 'Capture du canvas impossible.' };
             }
@@ -153,17 +201,9 @@
                 try { requestFrameFn(); } catch (e) { /* frame suivante */ }
             };
 
-            /* ── Audio : mêmes <audio> que l'aperçu, branchés sur le mixeur
-               puis sur le bus d'export (flux réel, jamais simulé) ── */
-            const audioTracks = this._prepareAudio(plan);
-            let audioDest = null;
-            if (M.AudioMixer && M.AudioMixer.supported()) {
-                audioDest = M.AudioMixer.connectExport();
-            }
-
             const tracks = [];
             try { tracks.push(...videoStream.getVideoTracks()); } catch (e) { /* vide */ }
-            if (audioDest) {
+            if (audioDest && !audioSkipped) {
                 try { tracks.push(...audioDest.stream.getAudioTracks()); } catch (e) { /* vide */ }
             }
             let stream;
@@ -176,13 +216,13 @@
                 return { ok: false, error: 'Flux d’enregistrement indisponible.' };
             }
 
-            /* ── Enregistreur ── */
+            /* ── Enregistreur (options v3.33 : sans débit audio imposé ni
+               capture manuelle — la sonde a choisi ce qui produit data) ── */
             let recorder;
             try {
                 recorder = new MediaRecorder(stream, {
-                    mimeType: caps.bestMime,
-                    videoBitsPerSecond: this.bitrateFor(res, fps, quality),
-                    audioBitsPerSecond: 128000
+                    mimeType: outMime,
+                    videoBitsPerSecond: this.bitrateFor(res, fps, quality)
                 });
             } catch (e) {
                 this._cleanup(videoStream, audioTracks);
@@ -389,7 +429,7 @@
                         'change de navigateur.'
                 };
             }
-            const blob = new Blob(chunks, { type: caps.bestMime.split(';')[0] });
+            const blob = new Blob(chunks, { type: outMime.split(';')[0] });
 
             /* ── Garde-fous d'honnêteté (v3.34) ──
                Un export qui n'a dessiné AUCUNE frame, ou un fichier
@@ -424,18 +464,85 @@
                     Math.round(duration) + ' s (' + framesFailed +
                     ' cadres en échec, ' + hiddenSkipped + ' ticks masqués).');
             }
-            return {
+            const out = {
                 ok: true,
                 blob: blob,
-                ext: caps.bestExt,
-                mime: caps.bestMime,
+                ext: outExt,
+                mime: outMime,
                 duration: realDuration,
-                label: caps.bestLabel,
+                label: outLabel,
                 frames: framesDrawn
             };
+            if (audioSkipped) {
+                out.warning = 'Audio non enregistré (piste sonore refusée par ' +
+                    'ce navigateur) : vidéo seule, sans voix.';
+            }
+            return out;
         },
 
         cancel() { this._cancelled = true; },
+
+        /* ── Sonde d'enregistrement (v3.34.2) ─────────────────────────────
+           Enregistre ~300 ms d'un canvas minimal avec la combinaison
+           demandée et répond true si des données sont réellement
+           produites. Sert à choisir la config du vrai export (conteneur,
+           piste audio, requestFrame) avant de passer des minutes dedans.
+           Jamais d'exception : échec = false. */
+        _probeConfig(mime, withAudio, useRf, audioDest, fps) {
+            return new Promise(resolve => {
+                let done = false;
+                const finish = ok => { if (!done) { done = true; resolve(!!ok); } };
+                let vs = null;
+                let rec = null;
+                try {
+                    const pc = document.createElement('canvas');
+                    pc.width = 64;
+                    pc.height = 64;
+                    const pctx = pc.getContext('2d');
+                    if (!pctx) { finish(false); return; }
+                    pctx.fillStyle = '#123456';
+                    pctx.fillRect(0, 0, 64, 64);
+                    vs = pc.captureStream(Math.max(1, Math.min(30, Number(fps) || 30)));
+                    const trs = [];
+                    const vt = vs.getVideoTracks()[0];
+                    if (vt) trs.push(vt);
+                    if (withAudio && audioDest) {
+                        trs.push.apply(trs, audioDest.stream.getAudioTracks());
+                    }
+                    if (!trs.length) { finish(false); return; }
+                    rec = new MediaRecorder(new MediaStream(trs), {
+                        mimeType: mime,
+                        videoBitsPerSecond: 500000
+                    });
+                    const got = [];
+                    rec.ondataavailable = e => { if (e.data && e.data.size) got.push(e.data); };
+                    const close = ok => {
+                        try { if (vs) vs.getTracks().forEach(t => t.stop()); } catch (e) { /* rien */ }
+                        finish(ok);
+                    };
+                    rec.onstop = () => close(got.length > 0);
+                    rec.onerror = () => close(false);
+                    rec.start();
+                    /* Frame PENDANT l'enregistrement (t=100 ms), arrêt à
+                       300 ms : laisse à l'encodeur le temps d'émettre. */
+                    setTimeout(() => {
+                        try {
+                            pctx.fillStyle = '#654321';
+                            pctx.fillRect(0, 0, 64, 64);
+                            if (useRf && vt && typeof vt.requestFrame === 'function') {
+                                vt.requestFrame();
+                            }
+                        } catch (e) { /* dessin de sonde best-effort */ }
+                    }, 100);
+                    setTimeout(() => {
+                        try { rec.stop(); } catch (e) { close(false); }
+                    }, 300);
+                } catch (e) {
+                    try { if (vs) vs.getTracks().forEach(t => t.stop()); } catch (e2) { /* rien */ }
+                    finish(false);
+                }
+            });
+        },
 
         /* ── Audio ──────────────────────────────────────────────────────── */
         /* Pool d'éléments <audio> (un par piste prête, réutilisés entre

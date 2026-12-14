@@ -2792,6 +2792,62 @@ function pagePlanRaw() {
         !/format non supporté/.test(expSrc21));
     check('export : échec de rasterisation storyboard journalisé (console)',
         /rasterisation du[\s\S]{0,120}storyboard impossible/.test(expSrc21));
+    check('export : sonde d’enregistrement avant l’encodage (conteneur/audio/requestFrame)',
+        /_probeConfig/.test(expSrc21) && /sonde — /.test(expSrc21) &&
+        /attempts/.test(expSrc21));
+    check('export : contexte audio repris avant la sonde (piste muette évitée)',
+        /ctx\.state === 'suspended'[\s\S]{0,160}\.resume\(\)/.test(expSrc21));
+    check('export : config gagnante appliquée (mime/audio/requestFrame) + avertissement audio',
+        /mimeType: outMime/.test(expSrc21) && /audioSkipped/.test(expSrc21) &&
+        /out\.warning/.test(expSrc21));
+
+    /* ── Sonde : comportement réel avec enregistreur/canvas fictifs ── */
+    const sMR21 = w.MediaRecorder;
+    const sMS21 = w.MediaStream;
+    const sCap21 = w.HTMLCanvasElement.prototype.captureStream;
+    const sCtx21 = w.HTMLCanvasElement.prototype.getContext;
+    w.HTMLCanvasElement.prototype.getContext = function () {
+        return { fillStyle: '', fillRect() {} };
+    };
+    w.HTMLCanvasElement.prototype.captureStream = function () {
+        return {
+            getVideoTracks: () => [{ requestFrame() {} }],
+            getAudioTracks: () => [],
+            getTracks: () => []
+        };
+    };
+    w.MediaStream = function (tr) { this.tracks = tr; };
+    const fakeMR21 = emit => function () {
+        this.start = () => {};
+        this.stop = () => {
+            if (emit && this.ondataavailable) {
+                this.ondataavailable({ data: new w.Blob(['x'], { type: 'video/mp4' }) });
+            }
+            if (this.onstop) this.onstop();
+        };
+    };
+    w.MediaRecorder = fakeMR21(true);
+    let probe21 = await M.Exporter._probeConfig(
+        'video/mp4;codecs="avc1.42E01E,mp4a.40.2"', true, false, null, 30);
+    check('sonde : combinaison qui produit des données → OK', probe21 === true);
+    w.MediaRecorder = fakeMR21(false);
+    probe21 = await M.Exporter._probeConfig('video/mp4', true, false, null, 30);
+    check('sonde : enregistreur muet → échec détecté', probe21 === false);
+    w.MediaRecorder = function () { throw new Error('mime refusé'); };
+    probe21 = await M.Exporter._probeConfig('video/inconnu', true, false, null, 30);
+    check('sonde : mime refusé → échec sans exception', probe21 === false);
+    w.MediaRecorder = fakeMR21(true);
+    probe21 = await M.Exporter._probeConfig('video/mp4', true, true,
+        { stream: { getAudioTracks: () => [{}] } }, 30);
+    check('sonde : requestFrame + piste audio réels acceptés', probe21 === true);
+    if (sMR21 === undefined) delete w.MediaRecorder;
+    else w.MediaRecorder = sMR21;
+    if (sMS21 === undefined) delete w.MediaStream;
+    else w.MediaStream = sMS21;
+    if (sCap21 === undefined) delete w.HTMLCanvasElement.prototype.captureStream;
+    else w.HTMLCanvasElement.prototype.captureStream = sCap21;
+    if (sCtx21 === undefined) delete w.HTMLCanvasElement.prototype.getContext;
+    else w.HTMLCanvasElement.prototype.getContext = sCtx21;
     check('export : onglet masqué refusé au démarrage (visibilityState)',
         /visibilityState === 'hidden'/.test(expSrc21) &&
         /Onglet en arrière-plan/.test(expSrc21));
@@ -2804,9 +2860,8 @@ function pagePlanRaw() {
         /fichier trop petit/.test(expSrc21) && /Garde l’onglet visible/.test(expSrc21));
     check('export : recorder.onerror propage une erreur (plus de resolve muet)',
         /recorderFatal/.test(expSrc21));
-    check('export : audioBitsPerSecond explicite + frames en échec journalisées',
-        /audioBitsPerSecond:\s*128000/.test(expSrc21) &&
-        /framesFailed/.test(expSrc21));
+    check('export : options recorder v3.33 (sans débit audio imposé) + frames en échec',
+        !/audioBitsPerSecond/.test(expSrc21) && /framesFailed/.test(expSrc21));
     check('export : durée réellement encodée renvoyée (frames / fps)',
         /realDuration/.test(expSrc21) && /frames: framesDrawn/.test(expSrc21));
 

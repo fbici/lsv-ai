@@ -208,9 +208,11 @@
                             } catch (e) { /* lien manuel dispo */ }
                         }
                         finishUi('Export terminé — ' + Math.round(result.duration) +
-                            ' s en ' + (result.label || result.ext) + '.', 'ok');
+                            ' s en ' + (result.label || result.ext) + '.' +
+                            (result.warning ? ' ' + result.warning : ''), 'ok');
                         log('Vidéo exportée : ' + name + ' (' +
                             Math.round(result.blob.size / 1024) + ' Ko).', 'ok');
+                        if (result.warning) log(result.warning, 'error');
                         if (track) track('motion_export_completed', {
                             ext: result.ext,
                             duration: Math.round(result.duration)

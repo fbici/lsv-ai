@@ -3219,6 +3219,46 @@ système).
 
 ---
 
+### 2.58 LSV Motion Studio — v3.34.2 : sonde d'enregistrement (« 2140 cadres dessinés, zéro donnée »)
+
+Le rapport suivant la v3.34.1 donnait la cause exacte : **2140 cadres
+dessinés** (le rendu marche) mais MediaRecorder ne produisait toujours
+**aucun octet** → pas de fichier, pas de bouton de téléchargement.
+Restaient trois suspects : le conteneur choisi, la piste audio du
+mixeur, l'appel `requestFrame` — impossibles à départager à distance.
+
+- **Sonde d'enregistrement (`Exporter._probeConfig`)** : avant les
+  minutes d'encodage, on enregistre ~300 ms d'un canvas minimal avec
+  chaque combinaison (conteneur MP4/WebM candidats × piste audio
+  présente/absente × `requestFrame` oui/non — 5 essais max, < 1,5 s) et
+  on garde **la première qui produit réellement des données**. La
+  config gagnante pilote le vrai export (mime, piste audio,
+  `requestFrame`) ; elle est journalisée en console
+  (« sonde — <mime> · audio=… · requestFrame=… ») pour diagnostic.
+  Aucune sonde concluante → repli configuration v3.33 (qui produisait
+  déjà un fichier) ; les garde-fous de fin restent juge.
+- **Piste audio assainie** : reprise explicite de l'`AudioContext`
+  suspendu **avant** la sonde (une piste muette peut vider le fichier
+  entier) ; **`audioBitsPerSecond: 128000` retiré** (seul écart d'options
+  par rapport à la v3.33 qui produisait un fichier) ; si la sonde
+  tranche que la piste audio bloque tout, l'export continue **vidéo
+  seule** avec avertissement visible dans le dialog + journal
+  (« Audio non enregistré … vidéo seule, sans voix ») — un fichier
+  silencieux vaut mieux qu'aucun fichier.
+- **Tests** : `motion.test.js` **658 → 665** (§21 : présence de la
+  sonde/`attempts`, reprise du contexte audio, config gagnante
+  appliquée `outMime`/`audioSkipped`/`warning`, plus 4 tests runtime de
+  `_probeConfig` avec enregistreur fictif qui émet / muet / mime
+  refusé / piste audio + requestFrame ; `audioBitsPerSecond` désormais
+  absent vérifié).
+
+**Vérifié** : `npm test` **2121/2121** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **665**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (tout est côté client).
+
+---
+
 ## 3. Installation locale
 
 ```bash
