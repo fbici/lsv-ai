@@ -98,6 +98,16 @@
             console.warn('[Motion] Rendu : image cross-origin sans ' +
                 'autorisation — décor utilisé à sa place (' +
                 String(key).slice(0, 90) + ')');
+            /* v3.34.7 : le même message part dans le JOURNAL in-app (une
+               fois par URL, le cache ci-dessus limite à un tour) — l'utilisateur
+               voit sans F12 que l'image existe bien mais que le dépôt média
+               n'a pas pu la rendre propre. */
+            try {
+                if (M.App && typeof M.App.log === 'function') {
+                    M.App.log('Image chargée mais sans autorisation CORS : ' +
+                        'décor utilisé à sa place (l\u2019export reste propre).', 'error');
+                }
+            } catch (e) { /* journal facultatif */ }
         }
         return clean;
     }

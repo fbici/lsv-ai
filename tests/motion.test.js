@@ -3338,6 +3338,77 @@ function pagePlanRaw() {
     check('zéro erreur console après la section 22', page.errors.length === 0,
         page.errors.join(' | '));
 
+    /* ── §23 — v3.34.7 : cause Piper transportée + diagnostic images in-app ──
+       Retour utilisateur de v3.34.6 : l'avertissement s'affiche mais SANS la
+       raison Piper (exportPlan reconstruit les pistes sans ttsFallback, et
+       prepare ne stockait pas res.fallback), et les images ne viennent toujours
+       pas sans AUCUNE trace dans le journal (isOriginClean ne loggeait qu'en
+       console.warn, invisible sans F12). On transporte la cause de bout en bout
+       et chaque échec de la chaîne image devient une ligne du journal Motion. */
+    const faSrc23 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-assets.js'), 'utf8');
+    const fpSrc23 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-player.js'), 'utf8');
+    const imgSrc23 = fs.readFileSync(path.join(MOTION_DIR, 'core', 'image-service.js'), 'utf8');
+    const fcSrc23 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-canvas.js'), 'utf8');
+
+    check('voix : prepare stocke la cause du repli sur la scène (ttsFallback)',
+        /sc\.ttsFallback = res\.fallback \|\| null/.test(faSrc23));
+    check('voix : succès piper remet ttsFallback à null (pas de cause périmée)',
+        /sc\.ttsFallback = null/.test(faSrc23));
+    check('voix : exportPlan recopie ttsFallback sur les deux branches de piste',
+        (fpSrc23.match(/ttsFallback: sc\.ttsFallback \|\| null/g) || []).length >= 2);
+    check('images : timeout 12 s (chaîne CORS + dépôt média + repli sans CORS)',
+        /IMAGE_TIMEOUT = 12000/.test(faSrc23));
+    check('images : hydrate signale une image demandée mais jamais générée',
+        /jamais générée — décor/.test(faSrc23));
+    check('images : hydrate signale une image introuvable (délai dépassé)',
+        /image introuvable \(délai/.test(faSrc23));
+    check('images : refus du dépôt média journalisé (motif unique, une ligne)',
+        /function logProxyFailure\(why\)/.test(imgSrc23) &&
+        /dépôt média refusé/.test(imgSrc23) &&
+        /M\.App\.log/.test(imgSrc23));
+    check('images : image non autorisée → journal in-app (pas seulement console.warn)',
+        /sans autorisation CORS/.test(fcSrc23) && /M\.App\.log/.test(fcSrc23));
+
+    /* Runtime : le refus HTTP du dépôt média arrive DANS le journal (spy). */
+    const logs23 = [];
+    const prevApp23 = M.App;
+    const prevFetch23 = w22.fetch;
+    const prevCfg23 = w22.LSV_CONFIG;
+    const prevAcc23 = w22.localStorage.getItem(accKey22);
+    M.App = Object.assign({}, M.App, { log: function (m) { logs23.push(String(m)); } });
+    try {
+        w22.localStorage.setItem(accKey22, JSON.stringify({ access_token: 'jwt-23' }));
+        w22.LSV_CONFIG = { LSV_GATEWAY_URL: 'https://gw.test' };
+        w22.fetch = function () { return Promise.resolve({ ok: false, status: 400 }); };
+        const f23 = await M.ImageService.fetchClean('https://platform-outputs.agnes-ai.space/diag-23.png');
+        check('images : refus HTTP 400 du dépôt média journalisé avec le motif exact',
+            f23 === '' && logs23.some(l =>
+                l.indexOf('dépôt média refusé') >= 0 && l.indexOf('liste blanche') >= 0),
+            logs23.join(' | '));
+    } finally {
+        M.App = prevApp23;
+        if (prevFetch23 === undefined) delete w22.fetch; else w22.fetch = prevFetch23;
+        w22.LSV_CONFIG = prevCfg23;
+        if (prevAcc23 === null) w22.localStorage.removeItem(accKey22);
+        else w22.localStorage.setItem(accKey22, prevAcc23);
+    }
+
+    /* Runtime hydrate : une scène avec imagePrompt mais sans imageUrl est dite. */
+    const hydLines23 = [];
+    const film23 = {
+        titre: 'Test 23',
+        scenes: [{ id: 's1', imagePrompt: 'une scène dessinée', dialogue: '' }]
+    };
+    const hydOut23 = await M.FilmAssets.hydrate(film23, {
+        log: function (m) { hydLines23.push(String(m)); }
+    });
+    check('images : hydrate journalise « jamais générée » pour imagePrompt orphelin',
+        hydOut23 === film23 && hydLines23.some(l => l.indexOf('jamais générée') >= 0),
+        hydLines23.join(' | '));
+
+    check('zéro erreur console après la section 23', page.errors.length === 0,
+        page.errors.join(' | '));
+
     /* ── Bilan ── */
     const fails = results.filter(r => !r.ok);
     console.log('\n' + results.length + ' tests, ' + (results.length - fails.length) +

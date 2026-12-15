@@ -3539,6 +3539,56 @@ réessayer).
 
 ---
 
+### 2.63 LSV Motion Studio — v3.34.7 : raison Piper transportée + images diagnostiquées
+
+Retour de la v3.34.6 : l'avertissement s'affiche mais **sans la raison**
+(« Piper indisponible » entre parenthèses vides) et **les images ne viennent
+toujours pas**, sans aucune trace dans le journal (diagnostic impossible
+sans F12).
+
+**Audio — la raison était perdue en route** :
+
+- `exportPlan()` (film-player) **reconstruit** `plan.audio.tracks` à partir
+  des scènes : il recopiait `blobKey`/`tts` mais **jamais `ttsFallback`** →
+  l'avertissement n'avait plus la cause même quand elle existait ;
+- `prepare()` (film-assets) ne stockait **pas** `res.fallback` sur la scène :
+  la cause naissait dans VoiceService puis disparaissait au premier
+  enregistrement (FilmLibrary sérialise la scène, pas le plan) ;
+- correctif : `sc.ttsFallback = res.fallback || null` au repli (`null` au
+  succès piper), `exportPlan` la recopie sur les deux branches de piste →
+  l'avertissement cite enfin **pourquoi** Piper a cédé. *(Les films sauvés
+  avant cette version n'ont pas la cause : elle se remplit à la prochaine
+  génération de voix.)*
+
+**Images — chaque échec devient une ligne du journal** :
+
+- `fetchClean` journalise le motif exact, **une ligne par cause** (pas de
+  spam) : passerelle absente, connexion requise, session expirée, **hôte
+  hors liste blanche**, débit saturé, réseau injoignable ;
+- `hydrate` distingue « image demandée mais **jamais générée** » (création
+  en échec : quota/clé/réseau) de « image introuvable (délai dépassé) » ;
+- `isOriginClean` (image chargée sans autorisation CORS) part **dans le
+  journal in-app** et plus seulement en `console.warn` (invisible sans F12) ;
+- `IMAGE_TIMEOUT` **8 → 12 s** : la chaîne CORS → dépôt média (démarrage à
+  froid de la fonction Edge) → `blob:` doit tenir dedans.
+
+- **Tests** : `motion.test.js` **721 → 732** (source : cause transportée de
+  bout en bout, timeout 12 s, motifs de refus journalisés ; runtime : refus
+  HTTP 400 dans le journal via spy, `hydrate` signale l'imagePrompt orphelin).
+
+**Vérifié** : `npm test` **2192/2192** (7 suites : 78 + 476 + 335 + 199 +
+218 + 154 + **732**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (et `supabase functions deploy
+lsv-gateway` si pas fait : compteur média dédié §2.62).
+
+**Effet visible** : l'avertissement audio dit **pourquoi** Piper est
+indisponible ; le journal Motion dit, image par image, **où la chaîne
+s'arrête** (jamais générée / hors liste blanche / sans CORS / délai) —
+on sait enfin quoi corriger au lieu de deviner.
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3926,7 +3976,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 2181 assertions, 7 suites
+npm test                      # 2192 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -4002,7 +4052,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 2181 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 2192 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

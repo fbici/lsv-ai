@@ -13,7 +13,7 @@
     const M = (window.LSVMotion = window.LSVMotion || {});
 
     const ICON_TIMEOUT = 8000;
-    const IMAGE_TIMEOUT = 8000;
+    const IMAGE_TIMEOUT = 12000;
     const AUDIO_TIMEOUT = 4000;
 
     /* Repli : étoile dorée vectorielle (data-URI, zéro réseau). */
@@ -238,6 +238,7 @@
                     if (res && res.blob) {
                         sc.blobKey = 'film_aud_' + (i + 1);
                         sc.tts = (res.provider === 'browser' || res.browser) ? 'browser' : 'piper';
+                        sc.ttsFallback = null;
                         if (M.AudioCache && typeof M.AudioCache.set === 'function') {
                             M.AudioCache.set(sc.blobKey, res.blob);
                             if (typeof M.AudioCache.save === 'function') {
@@ -248,8 +249,13 @@
                             ? Number(res.duration)
                             : await durationOfBlob(res.blob, text);
                     } else if (res && res.browser) {
-                        /* Repli voix navigateur : aucun fichier, durée estimée. */
+                        /* Repli voix navigateur : aucun fichier, durée estimée.
+                           La CAUSE du repli (v3.34.7) est conservée sur la
+                           scène : FilmLibrary la sérialise, exportPlan la
+                           recopie sur la piste → l'avertissement d'export
+                           dit POURQUOI Piper a cédé. */
                         sc.tts = 'browser';
+                        sc.ttsFallback = res.fallback || null;
                         sc.audioDuration = Number(res.duration) || 0;
                     }
                 } catch (e) {
@@ -282,7 +288,20 @@
                 else { sc.iconData = FALLBACK_ICON; sc.iconImg = null; }
             } catch (e) { sc.iconImg = null; }
             try {
-                if (sc.imageUrl) sc.img = await preloadImage(sc.imageUrl, IMAGE_TIMEOUT);
+                if (sc.imageUrl) {
+                    sc.img = await preloadImage(sc.imageUrl, IMAGE_TIMEOUT);
+                    if (!sc.img) {
+                        log('Scène ' + n + ' : image introuvable (délai ' +
+                            Math.round(IMAGE_TIMEOUT / 1000) + ' s dépassé) — décor.');
+                    }
+                } else if (sc.imagePrompt) {
+                    /* v3.34.7 : une scène dessinée mais sans URL = la
+                       génération a échoué à la création (quota/clé/réseau) :
+                       rien ne sera jamais affiché — on le dit dans le journal
+                       plutôt que de laisser l'utilisateur croire à un bug
+                       d'affichage. */
+                    log('Scène ' + n + ' : image demandée mais jamais générée — décor.');
+                }
             } catch (e) { /* repli décor déjà en place */ }
             try {
                 if (sc.accentUrl) sc.accentImg = await preloadImage(sc.accentUrl, IMAGE_TIMEOUT);

@@ -266,14 +266,18 @@
                 if (sc.blobKey) {
                     tracks.push(Object.assign(base, {
                         blobKey: sc.blobKey,
-                        tts: sc.tts || 'piper'
+                        tts: sc.tts || 'piper',
+                        ttsFallback: sc.ttsFallback || null
                     }));
                 } else if (sc.tts === 'browser' && sc.audioText) {
                     /* Voix navigateur : aucun fichier → export silencieux
-                       (avertissement honnête de la boîte d'export). */
+                       (avertissement honnête de la boîte d'export). La cause
+                       du repli Piper (v3.34.7) est recopiée depuis la scène
+                       pour que l'avertissement la cite. */
                     tracks.push(Object.assign(base, {
                         blobKey: '',
-                        tts: 'browser'
+                        tts: 'browser',
+                        ttsFallback: sc.ttsFallback || null
                     }));
                 }
             });

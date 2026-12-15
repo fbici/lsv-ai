@@ -59,13 +59,32 @@
        reploie). Un échec n'est PAS mis en cache (récupération possible
        après déploiement de la passerelle). */
     const proxyCache = new Map();
+    const proxyLog = new Set();
+
+    /* Journal in-app (v3.34.7) : chaque refus du dépôt média est EXPLICITE
+       dans le journal Motion (et pas seulement en console) pour que l'utilisateur
+       voie OÙ la chaîne d'image s'arrête : passerelle absente, session, hôte
+       hors liste blanche, débit, réseau… Une ligne par motif (pas de spam). */
+    function jlog(msg) {
+        try {
+            if (M.App && typeof M.App.log === 'function') M.App.log(msg, 'error');
+        } catch (e) { /* journal facultatif */ }
+    }
+    function logProxyFailure(why) {
+        if (proxyLog.has(why)) return;
+        proxyLog.add(why);
+        jlog('Image : dépôt média refusé (' + why +
+            ') — repli sans CORS (aperçu seul, export au décor).');
+    }
+
     async function fetchClean(url) {
         const s = String(url || '');
         if (!/^https:/i.test(s)) return '';
         if (proxyCache.has(s)) return proxyCache.get(s) || '';
         const base = String(config().LSV_GATEWAY_URL || '').replace(/\/+$/, '');
         const token = sessionToken();
-        if (!base || !token) return '';
+        if (!base) { logProxyFailure('passerelle non configurée'); return ''; }
+        if (!token) { logProxyFailure('connexion requise'); return ''; }
         const headers = { Authorization: 'Bearer ' + token };
         try {
             const anon = config().SUPABASE_ANON_KEY || '';
@@ -80,15 +99,24 @@
                 method: 'GET',
                 headers: headers
             });
-            if (!res || !res.ok) return '';
+            if (!res || !res.ok) {
+                const st = res ? Number(res.status) || 0 : 0;
+                let why = 'HTTP ' + st;
+                if (st === 401 || st === 403) why = 'session expirée ou accès refusé';
+                else if (st === 400) why = 'HTTP 400, hôte peut-être hors liste blanche';
+                else if (st === 429) why = 'débit saturé (réessaie dans une minute)';
+                logProxyFailure(why);
+                return '';
+            }
             const blob = await res.blob();
-            if (!blob || !blob.size) return '';
+            if (!blob || !blob.size) { logProxyFailure('réponse vide'); return ''; }
             if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
             const obj = URL.createObjectURL(blob);
             if (!obj) return '';
             proxyCache.set(s, obj);
             return obj;
         } catch (e) {
+            logProxyFailure('réseau injoignable (passerelle absente ?)');
             return '';
         }
     }
