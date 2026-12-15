@@ -3465,6 +3465,80 @@ l'image est conservée dans le fichier.
 
 ---
 
+### 2.62 LSV Motion Studio — v3.34.6 : images dans l'export (dépôt média) + audio qui dit la vérité
+
+Rapport après la v3.34.5 : « l'export marche, la vidéo est téléchargée
+et jouable » — mais **les images générées sont absentes** (texte seul à
+l'écran) et **il n'y a pas de son**.
+
+**Images** — même cause que §2.61 : le CDN du fournisseur
+(`platform-outputs.agnes-ai.space`) ne renvoie **aucun en-tête CORS** ;
+v3.34.5 écartait donc l'image du canvas d'export (décor à la place) pour
+ne pas le verrouiller. Correctif : l'image arrive par le **dépôt média**
+`GET /v1/media` (déjà en place pour la bibliothèque, §2.15) — le serveur
+la télécharge, là où aucun CORS ne s'applique, et la renvoie en octets :
+
+- **`ImageService.fetchClean(url)`** : appel `/v1/media?u=` (JWT du
+  compte + clé `anon` + identifiant visiteur) → `blob:` **même origine**
+  → canvas « origin-clean » → **l'image est dessinée dans l'export** ;
+  cache par URL (un seul appel réseau), échec **non** mis en cache
+  (récupération possible après déploiement de la passerelle) ;
+- **`preloadImage` enchaîne** : `data:`/`blob:` direct → **CORS** →
+  **dépôt média** → sans CORS (dernier repli : aperçu intact, export au
+  décor) ;
+- **passerelle** : `/v1/media` gagne un **compteur de débit dédié**
+  (`media:ip:` / `media:vis:`, env `MEDIA_RATE_LIMIT_PER_MIN`, défaut
+  60/min) — les images d'un film ne mangent plus le budget partagé des
+  générations (et réciproquement : plus de 429 injustifié).
+
+**Audio** — un fichier sonore exige Piper (TTS local WASM) ; la voix du
+navigateur (Web Speech) **ne produit aucun octet** et n'est pas
+capturable. v3.34.6 pour que le message dise enfin la vérité :
+
+- **avertissement honnête** : « Voix non exportées : elles viennent de la
+  voix du navigateur (Piper indisponible : *<raison exacte>*) — aucun
+  fichier audio n'existe, la vidéo est muette. » — la raison est
+  `track.ttsFallback`, recopiée telle quelle ; plus de « piste sonore
+  refusée par ce navigateur » mensongère quand il n'y a rien à enregistrer ;
+  **plan muet → aucun avertissement** (le silence est attendu) ;
+- **causes Piper détaillées** : les trois messages d'erreur (chargement
+  du module, initialisation de la voix, synthèse) recopient la cause
+  sous-jacente (`causeOf`, 110 car. max) → la raison exacte est lisible
+  sur la piste et au journal (« Voix off : repli… — HTTP 404 for … ») ;
+- **Piper résilient** (2 correctifs dans le vendor) : une réponse
+  d'erreur HTTP n'est **plus écrite en cache OPFS** (une page 404
+  empoisonnait le modèle pour toujours, même après le retour du réseau) ;
+  une initialisation en échec **jette l'instance** (`_instance = null`)
+  au lieu de réutiliser à vie un `waitReady` rejeté — un échec
+  transitoire ne condamnait plus Piper jusqu'au rechargement de l'onglet.
+
+Vérification des dépendances Piper : `voices.json` (307 → redirection),
+modèle `fr_FR-siwis-medium.onnx` (206), `onnxruntime-web` jsdelivr (200),
+`piper_phonemize.wasm`/`.data` (200) — **toutes les URL résolvent** ; un
+échec vient donc du réseau du moment, désormais relançable (instance
+jetée, causes visibles).
+
+- **Tests** : `motion.test.js` **703 → 721** (source : chaîne
+  CORS → dépôt média → sans CORS, `fetchClean` exposé/encodé/authentifié,
+  avert. audio + plan muet, vendor `res.ok` + instance jetée, `causeOf` ;
+  runtime : replis `fetchClean`, appel simulé + cache + échec non caché,
+  `preloadImage` résout sans réseau). `gateway.test.mjs` **331 → 335**
+  (isolation du compteur `media:` : 2 images OK → 429 média, budget
+  partagé intact, partagé toujours borné).
+
+**Vérifié** : `npm test` **2181/2181** (7 suites : 78 + 476 + 335 + 199 +
+218 + 154 + **721**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : `supabase functions deploy lsv-gateway` (compteur
+média dédié) + redéployer Pages.
+
+**Effet visible** : l'export contient enfin **les images générées** (et
+plus seulement le texte) quand la passerelle est déployée ; l'avertissement
+audio dit **exactement** pourquoi la vidéo est muette (et comment
+réessayer).
+
+---
+
 ## 3. Installation locale
 
 ```bash
@@ -3852,7 +3926,7 @@ Vérifier avant commit :
 
 ```bash
 git status                    # aucun .env, aucun node_modules
-npm test                      # 2033 assertions, 7 suites
+npm test                      # 2181 assertions, 7 suites
 git grep -n "service_role" -- scripts shared analytics admin studio *.html
                               # ne doit rien trouver : `service_role` n'existe
                               # que dans supabase/ et tests/ (SQL + Edge Functions)
@@ -3928,7 +4002,7 @@ back-office elles n'apparaissent masquées que sous forme `••••1234`.
 ## 9. Tests
 
 ```bash
-npm test        # 2033 assertions (7 suites, hors ORIG=… voir plus bas)
+npm test        # 2181 assertions (7 suites, hors ORIG=… voir plus bas)
 ```
 
 **`tests/nonreg.test.js`** (78 assertions, **90 avec `ORIG`**) — non-régression

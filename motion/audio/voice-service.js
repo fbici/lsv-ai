@@ -206,6 +206,15 @@
     let current = 'piper';
     const sessions = new Map();   /* voiceId → TtsSession Piper (réutilisée) */
 
+    /* Détail court de la cause d'un échec, recopié dans le message levé —
+       c'est lui qui atterrit dans track.ttsFallback (UI/journal : l'utilisateur
+       voit POURQUOI Piper a cédé : « HTTP 404 for https://… », « modèle ou
+       réseau », etc.). Jamais plus de 110 caractères. */
+    function causeOf(e) {
+        const m = e && e.message ? String(e.message) : (e ? String(e) : '');
+        return m ? ' — ' + m.slice(0, 110) : '';
+    }
+
     providers.piper = {
         label: 'Piper TTS — synthèse locale (navigateur, sans clé)',
         available() {
@@ -231,7 +240,7 @@
             } catch (e) {
                 console.warn('[Motion] Piper : chargement du module impossible', e);
                 throw new Error('Le moteur Piper n\'a pas pu être chargé ' +
-                    '(fichier absent du site ou erreur réseau).');
+                    '(fichier absent du site ou erreur réseau)' + causeOf(e) + '.');
             }
             const voiceId = resolveVoice(opts && opts.voice);
             let session = sessions.get(voiceId);
@@ -245,7 +254,7 @@
                 } catch (e) {
                     console.warn('[Motion] Piper : initialisation impossible', e);
                     throw new Error('Initialisation de la voix impossible ' +
-                        '(modèle ou réseau). Réessaie plus tard.');
+                        '(modèle ou réseau)' + causeOf(e) + '. Réessaie plus tard.');
                 }
                 sessions.set(voiceId, session);
             }
@@ -255,7 +264,7 @@
             } catch (e) {
                 console.warn('[Motion] Piper : synthèse échouée', e);
                 throw new Error('La synthèse de la voix a échoué ' +
-                    'pour ce segment. Réessaie.');
+                    'pour ce segment' + causeOf(e) + '. Réessaie.');
             }
         }
     };

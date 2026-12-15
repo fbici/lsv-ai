@@ -184,6 +184,10 @@ async function readBlob(url) {
 async function fetchBlob(url, callback) {
   var _a;
   const res = await fetch(url);
+  /* Correctif LSV v3.34.6 : une réponse d'erreur (404/403/5xx) n'est PAS
+     le modèle — sans ce contrôle, la page d'erreur était ÉCRITE en cache
+     OPFS (writeBlob) et Piper restait cassé même après le retour du réseau. */
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   const reader = (_a = res.body) == null ? void 0 : _a.getReader();
   const contentLength = +(res.headers.get("Content-Length") ?? 0);
   let receivedLength = 0;
@@ -276,7 +280,17 @@ const _TtsSession = class _TtsSession {
   }
   static async create(options) {
     const session = new _TtsSession(options);
-    await session.waitReady;
+    try {
+      await session.waitReady;
+    } catch (e) {
+      /* Correctif LSV v3.34.6 : une initialisation en échec laissait
+         l'instance (waitReady déjà rejeté) en place — TtsSession.create
+         suivants la réutilisaient à vie et Piper restait mort jusqu'au
+         rechargement, même une fois le réseau rétabli. On la jette pour
+         permettre une nouvelle tentative propre. */
+      if (_TtsSession._instance === session) _TtsSession._instance = null;
+      throw e;
+    }
     return session;
   }
   async init() {

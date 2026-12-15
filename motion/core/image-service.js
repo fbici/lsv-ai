@@ -47,6 +47,52 @@
         return '';
     }
 
+    /* ── Récupération « propre » d'une image distante (v3.34.6) ─────────────
+       Le CDN du fournisseur ne renvoie AUCUN en-tête CORS (mesuré, idem
+       §bibliothèque v3.16.12) : dessinée telle quelle, l'image contamine le
+       canvas d'export (« origin-clean » requis par captureStream) et
+       l'export n'ose plus l'afficher. On repasse par le DÉPÔT MÉDIA de la
+       passerelle (`GET /v1/media?u=`) : les octets sont récupérés côté
+       serveur (liste blanche d'hôtes + HTTPS + `image/*` + taille bornée)
+       puis renvoyés ici — l'objectURL `blob:` est MÊME ORIGINE, le canvas
+       reste propre et l'export dessine l'image. Échec → '' (l'appelant
+       reploie). Un échec n'est PAS mis en cache (récupération possible
+       après déploiement de la passerelle). */
+    const proxyCache = new Map();
+    async function fetchClean(url) {
+        const s = String(url || '');
+        if (!/^https:/i.test(s)) return '';
+        if (proxyCache.has(s)) return proxyCache.get(s) || '';
+        const base = String(config().LSV_GATEWAY_URL || '').replace(/\/+$/, '');
+        const token = sessionToken();
+        if (!base || !token) return '';
+        const headers = { Authorization: 'Bearer ' + token };
+        try {
+            const anon = config().SUPABASE_ANON_KEY || '';
+            if (anon) headers.apikey = anon;
+            if (window.LSVAnalytics && typeof window.LSVAnalytics.visitorId === 'function') {
+                const v = window.LSVAnalytics.visitorId();
+                if (v) headers['x-lsv-visitor'] = String(v).slice(0, 40);
+            }
+        } catch (e) { /* en-têtes d'accompagnement facultatifs */ }
+        try {
+            const res = await fetch(base + '/v1/media?u=' + encodeURIComponent(s), {
+                method: 'GET',
+                headers: headers
+            });
+            if (!res || !res.ok) return '';
+            const blob = await res.blob();
+            if (!blob || !blob.size) return '';
+            if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
+            const obj = URL.createObjectURL(blob);
+            if (!obj) return '';
+            proxyCache.set(s, obj);
+            return obj;
+        } catch (e) {
+            return '';
+        }
+    }
+
     /* Génère l'image de fond d'une scène. Retourne '' si échec (repli décor). */
     async function generateSceneImage(scene, direction) {
         const token = sessionToken();
@@ -88,5 +134,5 @@
         return extractUrl(body);
     }
 
-    M.ImageService = { generateSceneImage, promptOf, sizeFor, extractUrl };
+    M.ImageService = { generateSceneImage, promptOf, sizeFor, extractUrl, fetchClean };
 })();

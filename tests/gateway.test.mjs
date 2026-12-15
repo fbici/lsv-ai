@@ -1459,6 +1459,61 @@ async function run() {
     const mRedir = await hRedir(GETM(CDN_OK, { 'authorization': 'Bearer ' + ADA.jwt }));
     check('redirection hors liste blanche refusée = 400', mRedir.status === 400, mRedir.status);
 
+    /* v3.34.6 : débit DÉDIÉ — le chargement d'un film appelle /v1/media
+       pour chaque image. Avec le compteur partagé, ces images mangeaient le
+       budget des générations (et réciproquement) : 429 au mauvais moment.
+       Namespace `media:` + plafond propre (MEDIA_RATE_LIMIT_PER_MIN). */
+    const nsFetch = async (url, init) => {
+        const u = String(url);
+        if (u.includes('/auth/v1/user')) {
+            const a = (init && init.headers && init.headers.Authorization) || '';
+            if (a === 'Bearer ' + ADA.jwt) {
+                return new Response(JSON.stringify({ id: ADA.id, email: ADA.email }),
+                    { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response('{"msg":"invalid token"}', { status: 401, headers: { 'content-type': 'application/json' } });
+        }
+        if (u.startsWith(CDN_HOST + '/')) {
+            return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+                { status: 200, headers: { 'content-type': 'image/png' } });
+        }
+        if (u.includes('/v1/models')) {
+            return new Response(JSON.stringify({ data: [] }),
+                { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return new Response('{"error":"x"}', { status: 500, headers: { 'content-type': 'application/json' } });
+    };
+    const hNs = createHandler({
+        env: {
+            AGNES_API_KEY: SECRET, SUPABASE_URL: 'https://ref.supabase.co',
+            SUPABASE_SERVICE_ROLE_KEY: 'svc-key-0123456789',
+            ALLOWED_ORIGINS: 'https://fbici.github.io',
+            RATE_LIMIT_PER_MIN: '2', MEDIA_RATE_LIMIT_PER_MIN: '2',
+            IMAGE_LIMIT: '0', VIDEO_LIMIT: '0', CHAT_LIMIT: '0', MOTION_LIMIT: '0'
+        },
+        store: createMemoryStore(), now: () => 1700000000000, log: () => {},
+        fetchImpl: nsFetch
+    });
+    const nsHdr = { 'origin': 'https://fbici.github.io', 'authorization': 'Bearer ' + ADA.jwt, 'x-forwarded-for': '7.7.7.7' };
+    const MGET = () => makeReq(GW + '/v1/media?u=' + encodeURIComponent(CDN_OK),
+        { method: 'GET', headers: nsHdr });
+    const ns1 = await hNs(MGET());
+    const ns2 = await hNs(MGET());
+    check('media : deux images servies dans la fenêtre dédiée',
+        ns1.status === 200 && ns2.status === 200, ns1.status + '/' + ns2.status);
+    const ns3 = await hNs(MGET());
+    check('media : 3e image = 429 (son propre plafond, pas le partagé)',
+        ns3.status === 429, ns3.status);
+    const AVGETns = () => makeReq(GW + '/v1/video-availability',
+        { method: 'GET', headers: { 'origin': 'https://fbici.github.io', 'x-forwarded-for': '7.7.7.7' } });
+    const avNs1 = await hNs(AVGETns());
+    check('media : budget partagé intact (sonde toujours servie après 429 média)',
+        avNs1.status === 200, avNs1.status);
+    const avNs2 = await hNs(AVGETns());
+    const avNs3 = await hNs(AVGETns());
+    check('partagé : fenêtre de 2 maintenue (429 au 3e appel)',
+        avNs2.status === 200 && avNs3.status === 429, avNs2.status + '/' + avNs3.status);
+
     console.log('\n=== 28. DISPONIBILITÉ DU SERVICE VIDÉO (/v1/video-availability) ===');
     /* Agnes n'a AUCUN endpoint d'état : la passerelle sonde GET /v1/models
        (0 unité) et croise avec la dernière saturation réellement observée

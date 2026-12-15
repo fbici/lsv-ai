@@ -704,8 +704,32 @@
                 frames: framesDrawn
             };
             if (audioSkipped) {
-                out.warning = 'Audio non enregistré (piste sonore refusée par ' +
-                    'ce navigateur) : vidéo seule, sans voix.';
+                /* Avertissement HONNÊTE (v3.34.6) : la cause dépend du cas.
+                   - toutes les voix sont des voix du navigateur → il n'existe
+                     AUCUN fichier audio ; la raison du repli Piper
+                     (track.ttsFallback, posée au moment de la génération) est
+                     recopiée telle quelle pour dire POURQUOI ;
+                   - des pistes avec fichier existent mais le navigateur a
+                     refusé la piste sonore → message d'origine ;
+                   - plan muet (aucune piste) → le silence est attendu :
+                     aucun avertissement. */
+                const vTracks = (plan.audio && Array.isArray(plan.audio.tracks))
+                    ? plan.audio.tracks : [];
+                const vReason = vTracks
+                    .map(t => t && (t.ttsFallback || t.error)).find(Boolean) || '';
+                const allBrowser = vTracks.length > 0 &&
+                    vTracks.every(t => t && t.tts === 'browser');
+                if (allBrowser) {
+                    out.warning = 'Voix non exportées : elles viennent de la ' +
+                        'voix du navigateur (Piper indisponible' +
+                        (vReason ? ' : ' + String(vReason).slice(0, 120) : '') +
+                        ') — aucun fichier audio n\'existe, la vidéo est muette.';
+                } else if (vTracks.length) {
+                    out.warning = 'Audio non enregistré (piste sonore refusée ' +
+                        'par ce navigateur)' +
+                        (vReason ? ' — ' + String(vReason).slice(0, 120) : '') +
+                        ' : vidéo seule, sans voix.';
+                }
             }
             return out;
         },

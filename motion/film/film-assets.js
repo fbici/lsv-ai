@@ -69,9 +69,12 @@
     /* Préchargement d'une image (timeout honnête → null, jamais un hang).
        v3.34.5 : premier essai AVEC CORS (crossOrigin='anonymous') — une
        image servie avec Access-Control-Allow-Origin reste « origin-clean »
-       et peut être dessinée sur le canvas d'export ; si le serveur refuse,
-       rechargement SANS CORS : l'image s'affiche en aperçu mais contaminera
-       le canvas → l'export utilisera le décor à sa place (film-canvas). */
+       et peut être dessinée sur le canvas d'export.
+       v3.34.6 : si le CORS échoue (le CDN du fournisseur n'en renvoie
+       pas), on passe par le DÉPÔT MÉDIA de la passerelle (`fetchClean` →
+       `blob:` même origine) : l'image reste dessinable à l'export. Dernier
+       repli sans CORS : l'image s'affiche en aperçu mais contaminera le
+       canvas → l'export utilisera le décor à sa place (film-canvas). */
     function preloadImage(url, timeoutMs) {
         return new Promise(resolve => {
             if (!url || typeof Image !== 'function') { resolve(null); return; }
@@ -84,22 +87,35 @@
             };
             const timer = setTimeout(() => finish(null),
                 Number(timeoutMs) > 0 ? Number(timeoutMs) : IMAGE_TIMEOUT);
-            /* data: / blob: : même origine par construction, CORS inutile. */
-            const needCors = !/^(data:|blob:)/i.test(String(url));
-            const load = (useCors, mayRetry) => {
+            /* Un essai de chargement : résout l'Image ou null (erreur). */
+            const attempt = (src, useCors) => new Promise(res => {
                 let img;
                 try {
                     img = new Image();
                     if (useCors) img.crossOrigin = 'anonymous';
-                } catch (e) { finish(null); return; }
-                img.onload = () => finish(img);
-                img.onerror = () => {
-                    if (mayRetry) load(false, false); /* 2e essai sans CORS */
-                    else finish(null);
-                };
-                try { img.src = url; } catch (e) { finish(null); }
-            };
-            load(needCors, needCors);
+                } catch (e) { res(null); return; }
+                img.onload = () => res(img);
+                img.onerror = () => res(null);
+                try { img.src = src; } catch (e) { res(null); }
+            });
+            (async () => {
+                const s = String(url);
+                /* data: / blob: : même origine par construction, CORS inutile. */
+                if (/^(data:|blob:)/i.test(s)) { finish(await attempt(s, false)); return; }
+                /* 1. CORS direct : propre si le serveur l'autorise. */
+                const cors = await attempt(s, true);
+                if (cors) { finish(cors); return; }
+                /* 2. Dépôt média de la passerelle : octets en blob: (propre). */
+                if (M.ImageService && typeof M.ImageService.fetchClean === 'function') {
+                    const obj = await M.ImageService.fetchClean(s);
+                    if (obj) {
+                        const proxied = await attempt(obj, false);
+                        if (proxied) { finish(proxied); return; }
+                    }
+                }
+                /* 3. Sans CORS : aperçu seulement (l'export fera le décor). */
+                finish(await attempt(s, false));
+            })();
         });
     }
 

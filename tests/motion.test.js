@@ -2968,7 +2968,8 @@ function pagePlanRaw() {
     const faSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-assets.js'), 'utf8');
     check('film-assets : images chargées AVEC CORS d’abord, repli sans',
         /crossOrigin = 'anonymous'/.test(faSrc21) &&
-        /load\(false, false\)/.test(faSrc21));
+        /attempt\(s, true\)/.test(faSrc21) &&
+        /attempt\(s, false\)/.test(faSrc21));
     check('film-assets : data:/blob: sans tentative CORS (même origine)',
         /\^\(data:\|blob:\)/.test(faSrc21));
 
@@ -3225,6 +3226,116 @@ function pagePlanRaw() {
         /· voix navigateur/.test(mainSrc21));
 
     check('zéro erreur console après la section 21', page.errors.length === 0,
+        page.errors.join(' | '));
+
+    /* ── §22 — v3.34.6 : images propres via le dépôt média + audio honnête ──
+       Le CDN du fournisseur ne renvoie AUCUN CORS : dessinée telle quelle,
+       l'image contamine le canvas (captureStream) et v3.34.5 l'écartait de
+       l'export (décor à la place). Le dépôt média (/v1/media) renvoie les
+       octets en blob: — même origine — le canvas reste « origin-clean » et
+       l'image est dessinée. Côté son : avertissement qui dit la VRAIE cause. */
+    const imgSrc22 = fs.readFileSync(path.join(MOTION_DIR, 'core', 'image-service.js'), 'utf8');
+    const faSrc22 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-assets.js'), 'utf8');
+    const expSrc22 = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
+    const vsSrc22 = fs.readFileSync(path.join(MOTION_DIR, 'audio', 'voice-service.js'), 'utf8');
+    const piperSrc22 = fs.readFileSync(path.join(MOTION_DIR, 'vendor', 'piper', 'piper-tts-web.js'), 'utf8');
+
+    check('images : fetchClean exposé par ImageService',
+        typeof M.ImageService.fetchClean === 'function');
+    check('images : fetchClean passe par /v1/media authentifié (JWT)',
+        /\/v1\/media\?u=/.test(imgSrc22) && /'Bearer ' \+ token/.test(imgSrc22));
+    check('images : échec non mis en cache (récupération après déploiement)',
+        imgSrc22.indexOf('proxyCache.set(s, obj)') >
+        imgSrc22.indexOf('if (!blob || !blob.size)'));
+
+    /* Chaîne de préchargement : data:/blob: direct → CORS → dépôt média → sans CORS. */
+    const iData22 = faSrc22.indexOf('/^(data:|blob:)/i.test(s)');
+    const iCors22 = faSrc22.indexOf('const cors = await attempt(s, true)');
+    const iProxy22 = faSrc22.indexOf('M.ImageService.fetchClean(s)');
+    const iPlain22 = faSrc22.lastIndexOf('finish(await attempt(s, false))');
+    check('images : preloadImage chaîne CORS → dépôt média → sans CORS',
+        iData22 > 0 && iCors22 > iData22 && iProxy22 > iCors22 && iPlain22 > iProxy22,
+        [iData22, iCors22, iProxy22, iPlain22].join('/'));
+    check('images : data:/blob: jamais envoyés au proxy (déjà même origine)',
+        iData22 > 0 && iData22 < iCors22);
+
+    /* Runtime fetchClean : replis honnêtes puis appel simulé complet. */
+    const w22 = page.dom.window;
+    const accKey22 = 'lsv4_account';
+    const prevAcc22 = w22.localStorage.getItem(accKey22);
+    const prevCfg22 = w22.LSV_CONFIG;
+    const prevFetch22 = w22.fetch;
+    const prevCreate22 = w22.URL.createObjectURL;
+    const calls22 = [];
+    try {
+        w22.LSV_CONFIG = {};
+        w22.localStorage.removeItem(accKey22);
+        const url22 = 'https://platform-outputs.agnes-ai.space/img.png';
+        check('images : fetchClean hors https → \'\' (pas de proxy inutile)',
+            (await M.ImageService.fetchClean('http://insecure.test/a.png')) === '');
+        check('images : fetchClean sans passerelle → \'\' (repli sans CORS)',
+            (await M.ImageService.fetchClean(url22)) === '');
+        w22.localStorage.setItem(accKey22, JSON.stringify({ access_token: 'jwt-22' }));
+        w22.LSV_CONFIG = { LSV_GATEWAY_URL: 'https://gw.test/', SUPABASE_ANON_KEY: 'anon-22' };
+        w22.URL.createObjectURL = () => 'blob:lsv-clean-22';
+        w22.fetch = (u, o) => {
+            calls22.push(String(u));
+            const h = (o && o.headers) || {};
+            if (String(u) === 'https://gw.test/v1/media?u=' + encodeURIComponent(url22) &&
+                h.Authorization === 'Bearer jwt-22') {
+                return Promise.resolve({ ok: true, status: 200, blob: async () => ({ size: 4 }) });
+            }
+            return Promise.resolve({ ok: false, status: 404, blob: async () => ({ size: 0 }) });
+        };
+        const obj22 = await M.ImageService.fetchClean(url22);
+        check('images : fetchClean appelle /v1/media avec l\'URL encodée',
+            calls22.length === 1 &&
+            calls22[0] === 'https://gw.test/v1/media?u=' + encodeURIComponent(url22),
+            calls22.join(' | '));
+        check('images : fetchClean renvoie un objectURL blob: (même origine)',
+            obj22 === 'blob:lsv-clean-22', obj22);
+        const obj22b = await M.ImageService.fetchClean(url22);
+        check('images : second appel servi du cache (un seul appel réseau)',
+            obj22b === obj22 && calls22.length === 1, calls22.length);
+        const fail22 = await M.ImageService.fetchClean('https://platform-outputs.agnes-ai.space/other.png');
+        check('images : réponse non-ok → \'\' sans mise en cache (récupération possible)',
+            fail22 === '' && calls22.length === 2, fail22 + '/' + calls22.length);
+    } finally {
+        if (prevFetch22 === undefined) delete w22.fetch; else w22.fetch = prevFetch22;
+        if (prevCreate22 === undefined) delete w22.URL.createObjectURL;
+        else w22.URL.createObjectURL = prevCreate22;
+        w22.LSV_CONFIG = prevCfg22;
+        if (prevAcc22 === null) w22.localStorage.removeItem(accKey22);
+        else w22.localStorage.setItem(accKey22, prevAcc22);
+    }
+
+    /* Avertissement audio : la VRAIE cause (voix navigateur = aucun fichier),
+       avec la raison Piper recopiée — pas de « refusée par ce navigateur »
+       mensongère quand il n'existe aucun octet audio à enregistrer. */
+    const iWarn22 = expSrc22.indexOf('if (audioSkipped)');
+    const warnBlk22 = expSrc22.slice(iWarn22, expSrc22.indexOf('return out;', iWarn22));
+    check('export : voix navigateur → avertissement avec la raison Piper (ttsFallback)',
+        /Voix non exportées/.test(warnBlk22) &&
+        /Piper indisponible/.test(warnBlk22) &&
+        /ttsFallback/.test(warnBlk22));
+    check('export : plan muet = aucun avertissement (le silence est attendu)',
+        /else if \(vTracks\.length\)/.test(warnBlk22) && !/\} else \{/.test(warnBlk22),
+        warnBlk22.slice(0, 80));
+
+    /* Piper résilient : jamais de cache OPFS empoisonné, instance relançable. */
+    check('piper : réponse d\'erreur rejetée (jamais écrite en cache OPFS)',
+        /if \(!res\.ok\) throw new Error/.test(piperSrc22));
+    check('piper : init en échec → instance jetée (reprise sans rechargement)',
+        /_TtsSession\._instance = null/.test(piperSrc22));
+    check('voix : cause Piper recopiée dans le message (ttsFallback diagnostique)',
+        (vsSrc22.match(/causeOf\(e\)/g) || []).length >= 3);
+
+    /* Smoke : preloadImage résout toujours (timeout honnête, jamais de hang). */
+    const pre22 = await M.FilmAssets.preloadImage('https://slow.test/x.png', 60);
+    check('images : preloadImage résout null sans contexte réseau (timeout)',
+        pre22 === null, String(pre22));
+
+    check('zéro erreur console après la section 22', page.errors.length === 0,
         page.errors.join(' | '));
 
     /* ── Bilan ── */

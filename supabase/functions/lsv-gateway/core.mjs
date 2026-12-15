@@ -385,6 +385,13 @@ export function createHandler(options = {}) {
     const mistralBase = (env.MISTRAL_API_BASE || DEFAULT_MISTRAL_BASE).replace(/\/+$/, '');
     const allowedOrigins = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     const ratePerMin = toInt(env.RATE_LIMIT_PER_MIN, 10);
+    /* Débit DÉDIÉ du dépôt média (v3.34.6) : le chargement d'un film peut
+       appeler `/v1/media` pour chaque image d'un coup. Avec le compteur
+       partagé `ip:`/`vis:`, ces images mangeaient le budget des GÉNÉRATIONS
+       (et réciproquement) : une génération tombait en 429 au mauvais
+       moment. Compteur à part, toujours borné (compte connecté, liste
+       blanche d'hôtes, `image/*`, taille max). */
+    const mediaRatePerMin = toInt(env.MEDIA_RATE_LIMIT_PER_MIN, 60);
     const maxConcurrent = toInt(env.MAX_CONCURRENT_PER_USER, 3);
     /* Limites de secours lues dans l'environnement — utilisées uniquement si
        la table app_settings est injoignable. Les valeurs de la base priment. */
@@ -923,10 +930,12 @@ export function createHandler(options = {}) {
             const mIp = clientIp(request);
             const mVis = (request.headers.get('x-lsv-visitor') || '')
                 .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-            if (mIp) mKeys.push('ip:' + mIp);
-            if (mVis) mKeys.push('vis:' + mVis);
+            /* Namespace dédié (v3.34.6) : ces images ne consomment PAS le
+               budget partagé des générations. */
+            if (mIp) mKeys.push('media:ip:' + mIp);
+            if (mVis) mKeys.push('media:vis:' + mVis);
             for (const mk of mKeys) {
-                const mr = store.allowWindow(mk, ratePerMin, 60000, now());
+                const mr = store.allowWindow(mk, mediaRatePerMin, 60000, now());
                 if (!mr.ok) {
                     log('rate-limit', mk);
                     return json(429, MSG_LIMIT, Object.assign({ 'Retry-After': String(mr.retryAfter) }, h));
