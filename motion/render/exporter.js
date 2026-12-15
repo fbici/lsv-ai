@@ -138,7 +138,16 @@
             const audioTracks = this._prepareAudio(plan);
             let audioDest = null;
             if (M.AudioMixer && M.AudioMixer.supported()) {
-                audioDest = M.AudioMixer.connectExport();
+                if (audioTracks.length) {
+                    audioDest = M.AudioMixer.connectExport();
+                } else {
+                    /* Aucune piste exportable (voix navigateur sans
+                       fichier) : inutile d'alimenter le bus d'export — la
+                       session sera en vidéo seule, comme l'annonce déjà
+                       l'avertissement du dialogue. */
+                    console.log('[Motion] Export : aucune piste audio ' +
+                        'exportable (voix navigateur) — session en vidéo seule');
+                }
             }
             /* Contexte Web Audio : reprise explicite AVANT la sonde — une
                piste muette (contexte suspendu) peut vider le fichier. */
@@ -207,20 +216,20 @@
             const outMime = chosen.mime;
             const outExt = outMeta.ext || caps.bestExt;
             const outLabel = outMeta.label || caps.bestLabel;
-            const audioSkipped = !chosen.audio;
+            const audioSkipped = !chosen.audio || !audioDest;
 
             /* ── Flux vidéo : créée APRÈS la sonde (la config gagnante
                décide de requestFrame). captureStream(fps) automatique. ── */
-            /* Première peinture AVANT la capture (la sonde le fait aussi) :
-               certaines versions de navigateur n'émettent rien tant que le
-               canvas n'a jamais reçu le moindre pixel. */
+            /* Première peinture AVANT la capture : le canvas doit avoir reçu
+               au moins un pixel (certains navigateurs n'émettent rien sinon).
+               QUELQUES PIXELS — jamais stage.drawFrame ici : dessiner le film
+               (images cross-origin) AVANT la capture contamine le canvas et
+               captureStream() lève SecurityError (la leçon de v3.34.4). Le
+               premier vrai cadre arrive au premier tick, ~16 ms plus tard. */
             try {
                 ctx.fillStyle = '#000000';
                 ctx.fillRect(0, 0, res.w, res.h);
-                if (typeof stage.drawFrame === 'function') {
-                    await stage.drawFrame(ctx, 0, res);
-                }
-            } catch (e) { /* la boucle redessinera au premier tick */ }
+            } catch (e) { /* la boucle peindra au premier tick */ }
             let videoStream;
             let requestFrameFn = null;
             try {
@@ -230,10 +239,23 @@
                     requestFrameFn = () => vt.requestFrame();
                 }
             } catch (e) {
+                const nm = (e && e.name) ? e.name : '';
+                const dm = (e && e.message) ? String(e.message).slice(0, 120) : '';
+                console.warn('[Motion] Export : captureStream impossible', e);
                 this._pauseAudio(audioTracks);
                 if (M.AudioMixer) M.AudioMixer.disconnectExport();
                 this._running = false;
-                return { ok: false, error: 'Capture du canvas impossible.' };
+                return {
+                    ok: false,
+                    error: 'Capture du canvas impossible' +
+                        (nm === 'SecurityError'
+                            ? ' : une image non autorisée a verrouillé le ' +
+                              'dessin (origine). Retire l’image de fond ' +
+                              'concernée puis réessaie.'
+                            : (nm || dm
+                                ? ' (' + nm + (dm ? ' : ' + dm : '') + ')'
+                                : '.'))
+                };
             }
             const pushFrame = () => {
                 if (!requestFrameFn) return;
@@ -473,6 +495,25 @@
                         pushFrame();
                     }
 
+                    /* Contamination du canvas (une image non autorisée a
+                       traversé les gardes) : la spec impose que le flux
+                       devienne muet — on arrête AU PREMIER cadre avec
+                       l'explication, pas au bout de 78 s de zéro octet. */
+                    if (framesDrawn === 1 && ctx.getImageData) {
+                        try {
+                            ctx.getImageData(0, 0, 1, 1);
+                        } catch (te) {
+                            if (te && te.name === 'SecurityError') {
+                                fatal = 'Une image non autorisée a verrouillé ' +
+                                    'le dessin (origine) : export impossible ' +
+                                    'avec cette image. Retire l’image de fond ' +
+                                    'concernée puis réessaie.';
+                                stopRecording();
+                                return;
+                            }
+                        }
+                    }
+
                     /* Zéro fragment après 2 s : premier signal que l'encodeur
                        ne se met pas en route (diagnostic F12 immédiat, sans
                        attendre la fin de l'export). */
@@ -494,11 +535,22 @@
                        tranche vite (plus d'export de 78 s pour rien) ── */
                     if (elapsed > 3 && chunks.length === 0) {
                         let deadTrack = false;
+                        let mutedTrack = false;
                         try {
                             const vtd = videoStream && videoStream.getVideoTracks &&
                                 videoStream.getVideoTracks()[0];
                             deadTrack = !vtd || vtd.readyState === 'ended';
+                            /* Piste muette : canvas contaminé APRÈS la
+                               capture (spec : le flux s'éteint). */
+                            mutedTrack = !!(vtd && vtd.muted);
                         } catch (e) { deadTrack = true; }
+                        if (mutedTrack) {
+                            fatal = 'Capture muette : une image non autorisée ' +
+                                'a verrouillé le canvas (origine). Retire ' +
+                                'l’image de fond concernée puis réessaie.';
+                            stopRecording();
+                            return;
+                        }
                         if (deadTrack) {
                             fatal = 'Piste de capture vidéo terminée après ' +
                                 Math.round(elapsed) + ' s : réessaie (onglet ' +

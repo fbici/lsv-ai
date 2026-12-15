@@ -66,12 +66,16 @@
         return job;
     }
 
-    /* Préchargement d'une image (timeout honnête → null, jamais un hang). */
+    /* Préchargement d'une image (timeout honnête → null, jamais un hang).
+       v3.34.5 : premier essai AVEC CORS (crossOrigin='anonymous') — une
+       image servie avec Access-Control-Allow-Origin reste « origin-clean »
+       et peut être dessinée sur le canvas d'export ; si le serveur refuse,
+       rechargement SANS CORS : l'image s'affiche en aperçu mais contaminera
+       le canvas → l'export utilisera le décor à sa place (film-canvas). */
     function preloadImage(url, timeoutMs) {
         return new Promise(resolve => {
             if (!url || typeof Image !== 'function') { resolve(null); return; }
             let done = false;
-            const img = new Image();
             const finish = v => {
                 if (done) return;
                 done = true;
@@ -80,9 +84,22 @@
             };
             const timer = setTimeout(() => finish(null),
                 Number(timeoutMs) > 0 ? Number(timeoutMs) : IMAGE_TIMEOUT);
-            img.onload = () => finish(img);
-            img.onerror = () => finish(null);
-            try { img.src = url; } catch (e) { finish(null); }
+            /* data: / blob: : même origine par construction, CORS inutile. */
+            const needCors = !/^(data:|blob:)/i.test(String(url));
+            const load = (useCors, mayRetry) => {
+                let img;
+                try {
+                    img = new Image();
+                    if (useCors) img.crossOrigin = 'anonymous';
+                } catch (e) { finish(null); return; }
+                img.onload = () => finish(img);
+                img.onerror = () => {
+                    if (mayRetry) load(false, false); /* 2e essai sans CORS */
+                    else finish(null);
+                };
+                try { img.src = url; } catch (e) { finish(null); }
+            };
+            load(needCors, needCors);
         });
     }
 

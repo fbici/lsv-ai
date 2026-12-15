@@ -64,13 +64,51 @@
         return { alpha: a, dx: dx, scale: scale, clip: clip };
     }
 
+    /* ── Propreté d'origine (v3.34.5) ──────────────────────────────────────
+       Dessiner une image cross-origin SANS autorisation CORS rend le canvas
+       « tainted » : captureStream() lève SecurityError, et un flux déjà créé
+       devient IMMÉDIATEMENT muet (spec mediacapture-fromelement) → fichier
+       de zéro octet malgré des milliers de cadres dessinés. Chaque image est
+       testée UNE FOIS sur un canvas jetable 1×1 (la réassignation de width
+       remet origin-clean à true, spec HTML) puis mise en cache : image sale
+       → jamais dessinée ici (repli décor/étoile). */
+    const cleanCache = new Map();
+    let cleanProbe = null;
+    function isOriginClean(img) {
+        if (!img) return false;
+        const key = img.currentSrc || img.src || '';
+        if (!key) return true; /* sans source : rien à contaminer */
+        if (cleanCache.has(key)) return cleanCache.get(key);
+        let clean = true;
+        try {
+            if (!cleanProbe) cleanProbe = document.createElement('canvas');
+            cleanProbe.width = 1;
+            cleanProbe.height = 1;
+            const pctx = cleanProbe.getContext ? cleanProbe.getContext('2d') : null;
+            if (!pctx) return true; /* sans contexte de test (jsdom) : on dessine */
+            pctx.drawImage(img, 0, 0, 1, 1);
+            pctx.getImageData(0, 0, 1, 1);
+        } catch (e) {
+            /* Seul SecurityError prouve la contamination ; une image non
+               décodable en environnement de test reste non concluante. */
+            if (e && e.name === 'SecurityError') clean = false;
+        }
+        cleanCache.set(key, clean);
+        if (!clean) {
+            console.warn('[Motion] Rendu : image cross-origin sans ' +
+                'autorisation — décor utilisé à sa place (' +
+                String(key).slice(0, 90) + ')');
+        }
+        return clean;
+    }
+
     /* ── Fond ───────────────────────────────────────────────────────────── */
     function drawBg(ctx, sc, index, W, H) {
         const T = theme();
         const img = sc && sc.img;
         const ready = img && (img.complete !== false) &&
             (img.naturalWidth > 0 || img.width > 0);
-        if (ready) {
+        if (ready && isOriginClean(img)) {
             try {
                 const iw = img.naturalWidth || img.width;
                 const ih = img.naturalHeight || img.height;
@@ -350,7 +388,7 @@
             const img = sc.iconImg;
             const ready = img && (img.complete !== false) && (img.naturalWidth > 0 || img.width > 0);
             ctx.globalAlpha = ia;
-            if (ready) {
+            if (ready && isOriginClean(img)) {
                 try {
                     const s = isz * (0.55 + 0.45 * ia);
                     ctx.drawImage(img, cx - s / 2, iy - s / 2, s, s);
@@ -566,5 +604,8 @@
         ctx.restore();
     }
 
-    M.FilmCanvas = { draw, transitionState, wordAlpha, drawBg, drawContent, drawSubs, drawHud };
+    M.FilmCanvas = {
+        draw, transitionState, wordAlpha, drawBg, drawContent, drawSubs, drawHud,
+        isOriginClean
+    };
 })();

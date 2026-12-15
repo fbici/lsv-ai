@@ -2930,6 +2930,48 @@ function pagePlanRaw() {
     check('film-canvas : clearRect avant tout retour (canvas jamais transparent)',
         iDraw21 >= 0 && iClear21 > iDraw21 && iNoFilm21 > iClear21);
 
+    /* ── v3.34.5 : image cross-origin = canvas verrouillé (cause racine) ──
+       Dessiner une URL distante sans CORS « taint » le canvas :
+       captureStream() lève SecurityError avant la capture, et un flux déjà
+       créé devient immédiatement muet (spec mediacapture-fromelement) →
+       « 2353 cadres dessinés, zéro octet ». */
+    const pre21 = expSrc21.slice(
+        expSrc21.indexOf('Première peinture'),
+        expSrc21.indexOf('videoStream = canvas.captureStream(fps)'));
+    check('export : peinture initiale SANS image (sinon SecurityError)',
+        pre21.length > 0 && !/await stage\.drawFrame\(/.test(pre21) &&
+        /fillRect\(0, 0, res\.w, res\.h\)/.test(pre21));
+    check('export : captureStream SecurityError expliqué à l’utilisateur',
+        /SecurityError/.test(expSrc21) && /verrouillé le/.test(expSrc21) &&
+        /captureStream impossible/.test(expSrc21));
+    check('export : bus d’export sans piste → vidéo seule (voix navigateur)',
+        /if \(audioTracks\.length\)/.test(expSrc21) &&
+        /aucune piste audio/.test(expSrc21) && /!audioDest/.test(expSrc21));
+    check('export : canvas contaminé détecté au premier cadre (getImageData)',
+        /framesDrawn === 1 && ctx\.getImageData/.test(expSrc21));
+    check('export : piste muette détectée après capture (canvas tainté)',
+        /vtd\.muted/.test(expSrc21) && /Capture muette/.test(expSrc21));
+    check('film-canvas : garde d’origine sur fond ET icône (image sale → décor)',
+        (fcSrc21.match(/ready && isOriginClean\(img\)/g) || []).length >= 2);
+    check('film-canvas : test jetable 1×1 remis à zéro par la largeur',
+        /cleanProbe\.width = 1/.test(fcSrc21) && /cleanCache/.test(fcSrc21));
+    check('film-canvas : seul SecurityError classe une image non propre',
+        /e\.name === 'SecurityError'/.test(fcSrc21));
+    check('film-canvas : isOriginClean exposé pour les tests',
+        typeof M.FilmCanvas.isOriginClean === 'function');
+    check('film-canvas : sans image → rien à dessiner (non propre)',
+        M.FilmCanvas.isOriginClean(null) === false);
+    check('film-canvas : sans source → propre (rien à contaminer)',
+        M.FilmCanvas.isOriginClean({}) === true);
+    check('film-canvas : jsdom sans contexte de test → image dessinée',
+        M.FilmCanvas.isOriginClean({ src: 'https://x.test/a.png' }) === true);
+    const faSrc21 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-assets.js'), 'utf8');
+    check('film-assets : images chargées AVEC CORS d’abord, repli sans',
+        /crossOrigin = 'anonymous'/.test(faSrc21) &&
+        /load\(false, false\)/.test(faSrc21));
+    check('film-assets : data:/blob: sans tentative CORS (même origine)',
+        /\^\(data:\|blob:\)/.test(faSrc21));
+
     /* ── b) Scènes : la cible choisie est respectée (Director) ── */
     const raw10 = fixtureRaw();
     raw10.scenes = [];

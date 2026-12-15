@@ -3392,6 +3392,79 @@ version**.
 
 ---
 
+### 2.61 LSV Motion Studio — v3.34.5 : cause racine — image cross-origin = canvas verrouillé
+
+Message reçu après la v3.34.4 : « Capture du canvas impossible » ( juste
+après « Export vidéo lancé (MP4…) » et l'avertissement des 7 pistes
+navigateur). **Cause racine identifiée, et elle explique toute la saga
+des fichiers de zéro octet** — spec W3C `mediacapture-fromelement` :
+
+> *« This method throws a `SecurityError` if the canvas is not
+> origin-clean. »* et surtout :
+> *« A captured stream **MUST immediately cease to capture content** if
+> the origin-clean flag becomes false after the stream is created. The
+> track **MUST become muted, producing no new content**. »*
+
+Le circuit : `ImageService.extractUrl` renvoie **d'abord une URL
+distante du fournisseur** (pas un data-URI) → l'image est chargée sans
+`crossOrigin` → dessiner la **contamine le canvas (« taint »)** :
+
+- **v3.34.4** : la peinture initiale (nouveauté) dessinait le film
+  **avant** `captureStream()` → canvas déjà contaminé → **`SecurityError`
+  immédiat** → « Capture du canvas impossible » ;
+- **v3.34.3** (« 2353 cadres dessinés, zéro octet ») : la capture
+  démarrait sur un canvas propre → **premier cadre avec l'image → le
+  flux devient muet sur-le-champ** → l'enregistreur n'a jamais reçu une
+  seule frame vidéo (le 184 Ko de v3.33 était probablement **audio
+  seul**) ;
+- la **sonde**, elle, ne dessine que des couleurs : jamais contaminée →
+  « X/Y OK » à chaque fois, pendant que la vraie session mourait.
+
+v3.34.5 (définitif) :
+
+- **`FilmCanvas.isOriginClean(img)`** : chaque image est testée **une
+  fois** sur un canvas jetable 1×1 (la réassignation de `width` remet
+  `origin-clean` à true, spec HTML), résultat en cache par URL — image
+  non propre → **jamais dessinée sur le canvas d'export** (repli décor /
+  étoile existant) + journal « image cross-origin sans autorisation —
+  décor utilisé à sa place » ;
+- **`preloadImage` charge AVEC CORS d'abord** (`crossOrigin =
+  'anonymous'`) : un serveur qui envoie `Access-Control-Allow-Origin`
+  → image **propre** → **elle apparaît dans l'export** ; sinon repli
+  sans CORS (aperçu intact, export au décor). `data:`/`blob:` : sans
+  tentative CORS (même origine par construction) ;
+- **peinture initiale sans image** : uniquement un aplat noir avant
+  `captureStream()` — le premier vrai cadre (avec les gardes) arrive au
+  premier tick ;
+- **message d'erreur nommé** : `captureStream` en échec affiche le nom
+  et le message de l'exception (`SecurityError` → explication
+  « image non autorisée a verrouillé le dessin ») ;
+- **détection en boucle** : au **premier cadre**, test `getImageData` —
+  contamination → arrêt immédiat expliqué (pas 78 s de zéro octet) ;
+  à 3 s, piste `muted` (contamination après capture) → arrêt avec la
+  même explication ;
+- **audio honnête** : aucune piste exportable (voix navigateur sans
+  fichier) → le bus d'export n'est **pas** alimenté, la session est en
+  vidéo seule — plus de piste silencieuse inutile dans le flux.
+
+- **Tests** : `motion.test.js` **689 → 703** (contrôles source :
+  garde d'origine fond + icône, test jetable remis à zéro, seul
+  `  SecurityError` conclut, peinture sans image, message SecurityError,
+  bus audio sans piste, détection `getImageData`/`muted`, chargement
+  CORS d'abord ; runtime : `isOriginClean` null/sans source/jsdom).
+
+**Vérifié** : `npm test` **2159/2159** (7 suites : 78 + 476 + 331 + 199 +
+218 + 154 + **703**) · encodage conforme · aucun secret côté client.
+
+**Déploiement** : redéployer Pages (tout est côté client).
+
+**Effet visible** : si une image de fond vient d'un serveur sans CORS,
+l'export montre le **décor** à la place (aperçu inchangé) — et l'export
+**sort enfin**. Avec un serveur qui envoie `Access-Control-Allow-Origin`,
+l'image est conservée dans le fichier.
+
+---
+
 ## 3. Installation locale
 
 ```bash
