@@ -34,6 +34,15 @@ check('schéma : fonction submit_contact intégrée', /function public\.submit_c
 const constants = read('scripts/constants.js');
 check('alternatives vidéo : fonction de péremption présente', /function altCheckStale/.test(constants));
 
+const vs = read('motion/audio/voice-service.js');
+check('voix : repli navigateur seulement si demandé (wantsFallback)', /const wantsFallback = !!\(opts && opts\.allowBrowserFallback\)/.test(vs));
+check('voix : délai de sécurité sur Piper (init + synthèse)', /VOICE_INIT_TIMEOUT_MS/.test(vs) && /VOICE_TIMEOUT_MS/.test(vs));
+const piperVendor = read('motion/vendor/piper/piper-tts-web.js');
+check('piper : ONNX Runtime servi par jsdelivr (paquet complet)', /ONNX_BASE = "https:\/\/cdn\.jsdelivr\.net\/npm\/onnxruntime-web@1\.18\.0\/dist\/"/.test(piperVendor));
+const fa = read('motion/film/film-assets.js');
+check('images : délai 90 s couvre le téléchargement via la passerelle', /IMAGE_TIMEOUT = 90000/.test(fa));
+check('gateway : compte + base injoignable → 503 (fail closed)', /quota-base-injoignable/.test(gw) && !/Base injoignable : repli sur le compteur mémoire/.test(gw));
+
 const failed = results.filter(r => !r.ok);
 console.log('\n' + (results.length - failed.length) + '/' + results.length + ' tests sécurité OK');
 process.exit(failed.length ? 1 : 0);

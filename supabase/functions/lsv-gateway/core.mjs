@@ -25,6 +25,7 @@ const MSG_NOT_FOUND = 'Ressource indisponible.';
 const MSG_FORBIDDEN = 'Acc\u00e8s non autoris\u00e9.';
 const MSG_NO_KEY = 'Service momentan\u00e9ment indisponible.';
 const MSG_QUOTA = 'Quota du jour atteint. Reviens demain — ton compteur se r\u00e9initialise \u00e0 minuit.';
+const MSG_QUOTA_DB = 'Les g\u00e9n\u00e9rations sont momentan\u00e9ment indisponibles (contr\u00f4le des quotas). R\u00e9essaie dans quelques instants.';
 const MSG_SUSPENDED = 'Les g\u00e9n\u00e9rations sont momentan\u00e9ment suspendues. R\u00e9essaie dans quelques instants.';
 const MSG_MEDIA = 'Impossible de r\u00e9cup\u00e9rer l\u2019image de r\u00e9f\u00e9rence. V\u00e9rifie qu\u2019elle existe toujours dans ta biblioth\u00e8que.';
 const MSG_DOWNLOAD = 'T\u00e9l\u00e9chargement indisponible pour le moment. Ouvre le fichier en aper\u00e7u et enregistre-le toi-m\u00eame.';
@@ -1105,18 +1106,14 @@ export function createHandler(options = {}) {
                         global: r.remaining != null && globalLimit > 0 ? r.remaining : undefined
                     };
                 } else {
-                    /* Base injoignable : repli sur le compteur mémoire. */
-                    const limit = limitFrom(map, type, false);
-                    if (limit > 0) {
-                        const mr = store.consumeDaily(type + ':' + user.id, limit, t);
-                        if (!mr.ok) { allowed = false; exhaustedScope = 'user'; }
-                        else { consumed = true; memoryRefunds.push(type + ':' + user.id); }
-                    }
-                    if (globalLimit > 0) {
-                        const gr = store.consumeDaily('global:' + user.id, globalLimit, t);
-                        if (!gr.ok) { allowed = false; exhaustedScope = 'global'; }
-                        else memoryRefunds.push('global:' + user.id);
-                    }
+                    /* v3.34.8 : base injoignable pour un COMPTE → refus (fail
+                       closed). Le compteur mémoire est propre à chaque instance
+                       de fonction : s'en servir laissait un compte dépasser son
+                       quota en passant d'une instance à l'autre pendant une
+                       panne. Pas de génération sans lecture fiable du quota. */
+                    if (type && enabled) store.leave('inflight:' + user.id);
+                    log('quota-base-injoignable', reqId, type);
+                    return json(503, MSG_QUOTA_DB, Object.assign({ 'x-lsv-quota': 'unavailable' }, h));
                 }
             } else {
                 /* Visiteur non connecté : quota strictement personnel, mais sans

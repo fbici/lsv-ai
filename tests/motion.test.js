@@ -1047,8 +1047,13 @@ function pagePlanRaw() {
     w.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; };
     w.speechSynthesis = { speak() {}, cancel() {}, speaking: false };
     const fbTxt = 'Bonjour, ceci teste le repli automatique sur la voix du navigateur.';
-    const fb = await VS.generate({ text: fbTxt });
-    check('repli : piper en panne → voix navigateur, aucun blob',
+    /* v3.34.8 : sans demande explicite, l'échec de Piper doit REMONTER (plus de
+       voix navigateur prise par défaut). */
+    let silentFallback = true;
+    try { await VS.generate({ text: fbTxt }); } catch (e) { silentFallback = false; }
+    check('pas de repli silencieux : piper en panne → erreur levée', silentFallback === false);
+    const fb = await VS.generate({ text: fbTxt, allowBrowserFallback: true });
+    check('repli explicite : piper en panne + demande → voix navigateur, aucun blob',
         fb && fb.provider === 'browser' && fb.browser === true && !fb.blob &&
         fb.duration > 0 && typeof fb.fallback === 'string' && fb.fallback.length > 0,
         fb && fb.provider + '/' + fb.duration);
@@ -1084,12 +1089,13 @@ function pagePlanRaw() {
     w.SpeechSynthesisUtterance = function (t) { this.text = t; };
     w.speechSynthesis = { speak() {}, cancel() {}, speaking: false };
     const planFB = M.Director.normalize(fixtureRaw(), null);
+    /* v3.34.8 : Piper en panne → la piste passe en ERREUR (cause affichée,
+       régénérable), jamais une voix navigateur prise par défaut. */
     const trackFB = await M.Narrator.generateScene(planFB, 0);
-    check('repli narrateur : piste prête SANS blob, tts = browser',
-        trackFB.status === 'ready' && trackFB.blobKey === null &&
-        trackFB.tts === 'browser' && trackFB.duration > 0,
-        trackFB.status + '/' + trackFB.tts + '/' + trackFB.blobKey);
-    check('repli narrateur : aucune piste audio fantôme dans le cache',
+    check('pas de repli narrateur : piste en erreur (pas de voix navigateur par défaut)',
+        trackFB.status === 'error' && trackFB.tts !== 'browser' && !!trackFB.error,
+        trackFB.status + '/' + trackFB.tts);
+    check('pas de repli narrateur : aucune piste audio fantôme dans le cache',
         !M.AudioCache.has(trackFB.id));
     /* Sans Web Speech : échec piper propagé honnêtement (pas de simulation). */
     delete w.speechSynthesis;
@@ -3356,8 +3362,8 @@ function pagePlanRaw() {
         /sc\.ttsFallback = null/.test(faSrc23));
     check('voix : exportPlan recopie ttsFallback sur les deux branches de piste',
         (fpSrc23.match(/ttsFallback: sc\.ttsFallback \|\| null/g) || []).length >= 2);
-    check('images : timeout 12 s (chaîne CORS + dépôt média + repli sans CORS)',
-        /IMAGE_TIMEOUT = 12000/.test(faSrc23));
+    check('images : timeout 90 s (chaîne CORS + dépôt média + repli sans CORS)',
+        /IMAGE_TIMEOUT = 90000/.test(faSrc23));
     check('images : hydrate signale une image demandée mais jamais générée',
         /jamais générée — décor/.test(faSrc23));
     check('images : hydrate signale une image introuvable (délai dépassé)',
