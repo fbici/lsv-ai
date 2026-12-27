@@ -1074,7 +1074,7 @@ export function createHandler(options = {}) {
            indisponible — laisserait l'utilisateur perdre son unité. */
         let dbConsumed = false;
         const memoryRefunds = [];
-        const quotaKey = user ? 'usr:' + user.id + ':' + type : 'vis:' + (visitor || ip || 'anon') + ':' + type;
+        const quotaKey = user ? 'usr:' + user.id + ':' + type : 'ip:' + (ip || visitor || 'anon') + ':' + type;
 
         if (type && enabled) {
             /* Un seul compte ne peut pas avoir plus de N générations en vol :
@@ -1121,11 +1121,16 @@ export function createHandler(options = {}) {
             } else {
                 /* Visiteur non connecté : quota strictement personnel, mais sans
                    base de données — compteur mémoire par IP/visiteur. */
+                /* Clé d'IP d'abord (v3.34.8) : l'en-tête `x-lsv-visitor` est
+                   choisi par le client, donc en changer réinitialisait le quota
+                   anonyme. L'IP vient de l'infrastructure (cf-connecting-ip /
+                   x-forwarded-for) et ne se fabrique pas depuis le navigateur. */
+                const anonKey = ip || visitor || 'anon';
                 const limit = limitFrom(map, type, false);
                 if (limit > 0) {
-                    const mr = store.consumeDaily(type + ':' + (visitor || ip || 'anon'), limit, t);
+                    const mr = store.consumeDaily(type + ':' + anonKey, limit, t);
                     if (!mr.ok) { allowed = false; exhaustedScope = 'user'; }
-                    else { consumed = true; memoryRefunds.push(type + ':' + (visitor || ip || 'anon')); }
+                    else { consumed = true; memoryRefunds.push(type + ':' + anonKey); }
                 }
                 if (globalLimit > 0) {
                     const gr = store.consumeDaily('global:anon', globalLimit, t);

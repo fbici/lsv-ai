@@ -264,7 +264,7 @@ Variables d'environnement de la fonction (Supabase → **Edge Functions → Secr
 | *(table `app_settings`)* | **clé du fournisseur + quotas journaliers, saisis dans le back-office** — prioritaires, relus toutes les 30 s | voir §2.11 |
 | `AGNES_API_KEY` | **secret serveur de secours**, utilisé si la table est vide | — (recommandé) |
 | `AGNES_API_BASE` | base amont (secret de configuration) | valeur interne |
-| `ALLOWED_ORIGINS` | origines CORS autorisées | GitHub Pages + Cloudflare Workers + localhost |
+| `ALLOWED_ORIGINS` | origines CORS autorisées | GitHub Pages + Cloudflare Workers (localhost seulement si ajouté explicitement pour le dev local) |
 | `RATE_LIMIT_PER_MIN` | requêtes / minute / IP + / visiteur | `10` |
 | `MAX_CONCURRENT_PER_USER` | générations **simultanées** max par compte | `3` |
 | `IMAGE_LIMIT` / `VIDEO_LIMIT` / `CHAT_LIMIT` / `MOTION_LIMIT` | **secours uniquement** si `app_settings` est injoignable — les quotas par compte de la base priment | `0` = illimité |
