@@ -13,7 +13,11 @@
     const M = (window.LSVMotion = window.LSVMotion || {});
 
     const ICON_TIMEOUT = 8000;
-    const IMAGE_TIMEOUT = 12000;
+    /* v3.34.8 : 12 s tronquaient les images générées — le délai couvre aussi le
+       téléchargement via le dépôt média de la passerelle (plusieurs secondes
+       pour une image de 1 à 3 Mo). Au-delà, l'image est abandonnée et le
+       journal le dit. */
+    const IMAGE_TIMEOUT = 90000;
     const AUDIO_TIMEOUT = 4000;
 
     /* Repli : étoile dorée vectorielle (data-URI, zéro réseau). */
@@ -192,7 +196,7 @@
             /* Icône (cache partagé, repli étoile). */
             try {
                 sc.iconData = await resolveIcon(sc.icone);
-                sc.iconImg = await preloadImage(sc.iconData, IMAGE_TIMEOUT);
+                sc.iconImg = await preloadImage(sc.iconData, ICON_TIMEOUT);
             } catch (e) {
                 sc.iconData = FALLBACK_ICON;
                 sc.iconImg = null;
@@ -207,6 +211,9 @@
                     if (src) {
                         sc.imageUrl = src;
                         sc.img = await preloadImage(src, IMAGE_TIMEOUT);
+                        if (!sc.img) {
+                            log('Image ' + n + ' générée mais non chargée (délai ou accès) — décor à l\u2019export.', 'error');
+                        }
                     }
                 } catch (e) {
                     log('Image ' + n + ' en échec (repli dégradé).', 'error');
@@ -284,7 +291,7 @@
             const sc = film.scenes[i];
             const n = (i + 1) + '/' + film.scenes.length;
             try {
-                if (sc.iconData) sc.iconImg = await preloadImage(sc.iconData, IMAGE_TIMEOUT);
+                if (sc.iconData) sc.iconImg = await preloadImage(sc.iconData, ICON_TIMEOUT);
                 else { sc.iconData = FALLBACK_ICON; sc.iconImg = null; }
             } catch (e) { sc.iconImg = null; }
             try {

@@ -544,7 +544,9 @@ const VideoAlternatives = {
         intro.textContent = 'Le service intégré est saturé ? Ces sites gratuits fonctionnent dans leur propre ' +
             'interface : ouvre un onglet, colle ton prompt, récupère ta vidéo. Aucune donnée LSV.ai n\'est envoyée ' +
             'et aucun compte n\'est créé ici. Quotas gratuits relevés sur les pages officielles le ' + ALT_CHECKED +
-            ' — le format vertical 9:16 se règle dans chaque service.';
+            ' — le format vertical 9:16 se règle dans chaque service.' +
+            (altCheckStale() ? ' ⚠ Ces informations datent de plus de ' + ALT_STALE_DAYS +
+                ' jours : vérifie le quota sur la page officielle avant de t\'y fier.' : '');
         list.innerHTML = VIDEO_ALTERNATIVES.map(a => (
             '<a class="alt-item" href="' + a.url + '" target="_blank" rel="noopener noreferrer" data-alt="' + a.id + '">' +
                 '<span class="alt-head">' +

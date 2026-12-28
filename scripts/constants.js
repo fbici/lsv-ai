@@ -186,6 +186,16 @@ const SCENARIO_MODES = Object.freeze([
    gratuite actuellement disponible. */
 
 const ALT_CHECKED = '25 octobre 2026';
+/* Même date, lisible par la machine. Au-delà de ALT_STALE_DAYS, l'onglet
+   Vidéo affiche un avertissement : les quotas gratuits des concurrents
+   changent souvent, une date ancienne ne doit pas passer pour une vérité. */
+const ALT_CHECKED_ISO = '2026-10-25';
+const ALT_STALE_DAYS = 60;
+function altCheckStale(nowMs) {
+    const checked = Date.parse(ALT_CHECKED_ISO + 'T00:00:00Z');
+    const now = typeof nowMs === 'number' ? nowMs : Date.now();
+    return (now - checked) / 86400000 > ALT_STALE_DAYS;
+}
 const VIDEO_ALTERNATIVES = Object.freeze([
     {
         id: 'flow', name: 'Google Flow',

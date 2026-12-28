@@ -8,10 +8,10 @@
    vendorisé) — synthèse dans le navigateur (WebAssembly), sans clé, sans
    coût, sans secret, voix françaises, sortie WAV réelle exportable.
 
-   REPLI AUTOMATIQUE (v3.31) : si Piper échoue (modèle non téléchargé,
-   réseau/HuggingFace inaccessible, WebAssembly indisponible) ET que la
-   Web Speech API du navigateur est là, le segment bascule SANS ERREUR sur
-   le fournisseur `browser` : la voix du navigateur est prise par défaut.
+   v3.34.8 : PLUS de repli automatique. Si Piper échoue (modèle, réseau,
+   WebAssembly), l'erreur réelle est affichée et la piste reste régénérable.
+   La voix du navigateur n'est utilisée que si l'appelant la demande
+   explicitement (`allowBrowserFallback: true`) ou si elle est choisie.
    Sans blob → durée ESTIMÉE au texte (≈15 car./s, jamais présentée comme
    mesurée), lecture directe par `speak()` (aperçu), silence honnête à
    l'export (aucun fichier audio possible).
@@ -201,6 +201,19 @@
         return hit.voiceId;
     }
 
+    /* Délai de sécurité : une synthèse ne doit JAMAIS rester muette en
+       « en cours » (v3.34.8). Piper télécharge un modèle de plusieurs dizaines
+       de Mo au premier usage : le délai d'initialisation est donc large. */
+    const VOICE_INIT_TIMEOUT_MS = 180000;
+    const VOICE_TIMEOUT_MS = 120000;
+    function withTimeout(promise, ms, label) {
+        let timer = null;
+        const guard = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(label + ' (' + Math.round(ms / 1000) + ' s).')), ms);
+        });
+        return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
+    }
+
     /* ── Fournisseurs ────────────────────────────────────────────────────── */
     const providers = {};
     let current = 'piper';
@@ -246,11 +259,11 @@
             let session = sessions.get(voiceId);
             if (!session) {
                 try {
-                    session = await mod.TtsSession.create({
+                    session = await withTimeout(mod.TtsSession.create({
                         voiceId: voiceId,
                         progress: opts && opts.progress,
                         logger: opts && opts.logger
-                    });
+                    }), VOICE_INIT_TIMEOUT_MS, 'Le chargement de la voix Piper a dépassé le délai');
                 } catch (e) {
                     console.warn('[Motion] Piper : initialisation impossible', e);
                     throw new Error('Initialisation de la voix impossible ' +
@@ -259,7 +272,8 @@
                 sessions.set(voiceId, session);
             }
             try {
-                const blob = await session.predict(String(opts.text));
+                const blob = await withTimeout(session.predict(String(opts.text)),
+                    VOICE_TIMEOUT_MS, 'La synthèse Piper a dépassé le délai');
                 return { blob: blob, words: null };
             } catch (e) {
                 console.warn('[Motion] Piper : synthèse échouée', e);
@@ -329,15 +343,20 @@
         if (!impl) throw new Error('Fournisseur vocal inconnu : ' + current);
         let res;
         try {
-            res = await impl.generate(Object.assign({}, opts, { text: text }));
+            res = await withTimeout(impl.generate(Object.assign({}, opts, { text: text })),
+                VOICE_TIMEOUT_MS, 'La synthèse vocale a dépassé le délai');
         } catch (e) {
-            /* Repli : connexion au modèle absente ou en panne → la voix du
-               navigateur est prise par défaut, sans erreur pour l'utilisateur. */
+            /* v3.34.8 : PLUS de repli automatique vers la voix du navigateur.
+               Elle était prise par défaut dès qu'une synthèse Piper échouait,
+               sans que l'utilisateur le demande. L'erreur réelle remonte
+               (piste en statut `error`, régénérable) ; la voix du navigateur
+               ne sert QUE si l'appelant la demande explicitement. */
             const browser = providers.browser;
-            const canFallback = current !== 'browser' && browser &&
+            const wantsFallback = !!(opts && opts.allowBrowserFallback);
+            const canFallback = wantsFallback && current !== 'browser' && browser &&
                 browser.available().ok;
             if (!canFallback) throw e;
-            console.warn('[Motion] Voix : repli sur la voix du navigateur', e);
+            console.warn('[Motion] Voix : repli demandé sur la voix du navigateur', e);
             const alt = await browser.generate(Object.assign({}, opts, { text: text }));
             return {
                 blob: null,

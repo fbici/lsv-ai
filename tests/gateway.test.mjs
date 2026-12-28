@@ -1317,12 +1317,15 @@ async function run() {
     const mqF26 = memQuotaHarness({ quota_image_daily: '1' });
     mqF26.state.upStatus = 500;
     const mq1 = await mqF26.handle(POST_IMG(ADA.jwt, '1312x736'));
-    check('RPC SQL en échec → repli mémoire, requête tentée', mq1.status === 502, mq1.status);
-    check('un appel amont a bien eu lieu', mqF26.state.up.length === 1, mqF26.state.up.length);
+    /* v3.34.8 : compte + base injoignable → refus fail-closed (plus de repli
+       mémoire pour un compte). Aucun appel amont, aucune unité engagée. */
+    check('RPC SQL en échec, compte → 503 (fail closed)', mq1.status === 503, mq1.status);
+    check('aucun appel amont quand le quota est illisible', mqF26.state.up.length === 0, mqF26.state.up.length);
+    check('503 quota : en-tête x-lsv-quota=unavailable', mq1.headers.get('x-lsv-quota') === 'unavailable',
+        mq1.headers.get('x-lsv-quota'));
     mqF26.state.upStatus = 200;
     const mq2 = await mqF26.handle(POST_IMG(ADA.jwt, '1312x736'));
-    check('nouvelle tentative ACCEPTÉE : l’unité a été remboursée EN MÉMOIRE',
-        mq2.status === 200, mq2.status);
+    check('compte : toujours refusé tant que la base est injoignable', mq2.status === 503, mq2.status);
 
     /* Visiteur non connecté : même garantie, clé par IP. */
     const mqA26 = memQuotaHarness({ quota_image_daily: '1' });

@@ -5,6 +5,7 @@
 //   2. purge les lignes dépendantes (analytics, compteurs de quota —
 //      le profil part en cascade avec auth.users) ;
 //   3. supprime le compte via l'API admin GoTrue (auth.admin.deleteUser).
+// Puis purge messages de contact et identité dans le journal admin.
 // Chaque étape est réessayable : l'ordre va du plus censé être répété au plus
 // définitif, et la fonction est idempotente si on la relance après un échec.
 //
@@ -19,7 +20,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const ALLOWED = (Deno.env.get('ALLOWED_ORIGINS') ||
-    'https://fbici.github.io,https://lsv-ai.lestudioviral.workers.dev,http://localhost:4173,http://127.0.0.1:4173')
+    'https://fbici.github.io,https://lsv-ai.lestudioviral.workers.dev')
     .split(',').map(s => s.trim()).filter(Boolean);
 
 function corsHeaders(origin) {
@@ -90,6 +91,12 @@ Deno.serve(async req => {
     //    public.profiles part en cascade (clé étrangère → auth.users).
     await svc.from('analytics_events').delete().eq('user_id', uid);
     await svc.from('usage_counters').delete().eq('user_id', uid);
+    // Messages de contact : données personnelles (nom, e-mail, IP) liées à
+    // l'adresse du compte — effacées par adresse, sans cibler un identifiant.
+    await svc.from('contact_messages').delete().eq('email', email);
+    // Journal d'administration : si ce compte a agi comme administrateur, on
+    // retire son adresse des entrées (l'action reste tracée, l'identité non).
+    await svc.from('admin_logs').update({ actor_email: null }).eq('actor_id', uid);
 
     // 3. Le compte lui-même : étape définitive, en dernier.
     const gone = await svc.auth.admin.deleteUser(uid);
