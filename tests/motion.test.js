@@ -1035,25 +1035,66 @@ function pagePlanRaw() {
     check('play() jsdom → false honnête (pas de createObjectURL)',
         VS.play(genOk.blob) === false);
 
-    /* ── Repli AUTOMATIQUE sur la voix du navigateur (v3.31) ──────────────
-       Piper en panne (jsdom : ni Worker ni module chargé) + Web Speech
-       disponible → génération réussie SANS blob, durée ESTIMÉE. */
+    /* ── Secours HORS LIGNE espeak-ng (v3.34.9) ───────────────────────────
+       Piper en panne → fournisseur espeak (WAV réel = export sonore), SIGNALÉ.
+       Le vrai module est un import https indisponible en jsdom : on
+       enregistre un double de test. La voix navigateur reste opt-in. */
     VS.useProvider('piper');
-    check('repli : fournisseur piper rétabli avant le test',
+    check('secours : fournisseur piper rétabli avant le test',
         VS.listProviders().some(p => p.name === 'piper' && p.active));
-    check('repli : fournisseur browser déclaré dans la liste',
-        VS.listProviders().some(p => p.name === 'browser'),
-        VS.listProviders().map(p => p.name).join(','));
+    check('secours : fournisseur espeak déclaré dans la liste',
+        VS.listProviders().some(p => p.name === 'espeak'));
     w.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; };
     w.speechSynthesis = { speak() {}, cancel() {}, speaking: false };
     const fbTxt = 'Bonjour, ceci teste le repli automatique sur la voix du navigateur.';
-    /* v3.34.8 : sans demande explicite, l'échec de Piper doit REMONTER (plus de
-       voix navigateur prise par défaut). */
+    const espeakFail = {
+        label: 'espeak simulé (KO)',
+        available: () => ({ ok: true, provider: 'espeak', voices: VS.VOICES, message: '' }),
+        async generate() { throw new Error('espeak simulé KO'); }
+    };
+    const espeakWav = {
+        label: 'espeak simulé (WAV)',
+        available: () => ({ ok: true, provider: 'espeak', voices: VS.VOICES, message: '' }),
+        async generate() {
+            /* WAV valide : 0,5 s, 22050 Hz, mono, 16 bits (format espeak-ng). */
+            const n = 22050 / 2, buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+            const put = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+            put(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); put(8, 'WAVE');
+            put(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+            dv.setUint16(22, 1, true); dv.setUint32(24, 22050, true); dv.setUint32(28, 44100, true);
+            dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+            put(36, 'data'); dv.setUint32(40, n * 2, true);
+            return { blob: new w.Blob([buf], { type: 'audio/wav' }), words: null };
+        }
+    };
+    /* Piper ET espeak en panne : l'erreur REMONTE (aucune voix prise en silence). */
+    VS.register('espeak', espeakFail);
     let silentFallback = true;
     try { await VS.generate({ text: fbTxt }); } catch (e) { silentFallback = false; }
-    check('pas de repli silencieux : piper en panne → erreur levée', silentFallback === false);
+    check('pas de repli silencieux : piper + espeak en panne → erreur levée', silentFallback === false);
+    /* Piper en panne, espeak OK : fichier réel, fournisseur espeak, cause signalée. */
+    VS.register('espeak', espeakWav);
+    const esp = await VS.generate({ text: fbTxt });
+    check('secours espeak : blob WAV produit (export sonore)',
+        esp && esp.blob && esp.provider === 'espeak' && esp.browser === false,
+        esp && esp.provider);
+    check('secours espeak : cause signalée (jamais silencieux)',
+        esp && typeof esp.fallback === 'string' && /Piper indisponible/.test(esp.fallback));
+    /* Narrateur : la piste garde le fichier et signale le secours. */
+    const planEsp = M.Director.normalize(fixtureRaw(), null);
+    const trackEsp = await M.Narrator.generateScene(planEsp, 0);
+    check('secours narrateur : piste prête avec blob, tts espeak, cause conservée',
+        trackEsp.status === 'ready' && trackEsp.tts === 'espeak' &&
+        !!trackEsp.blobKey && M.AudioCache.has(trackEsp.blobKey) &&
+        typeof trackEsp.ttsFallback === 'string' && trackEsp.ttsFallback.length > 0,
+        trackEsp.status + '/' + trackEsp.tts);
+    /* Retour à l'échec espeak : la suite (repli navigateur opt-in) reste testable. */
+    VS.register('espeak', espeakFail);
+    let defaultThrows = false;
+    try { await VS.generate({ text: fbTxt }); } catch (e) { defaultThrows = true; }
+    check('chemin par défaut : piper + espeak KO → erreur (aucun repli navigateur)', defaultThrows);
     const fb = await VS.generate({ text: fbTxt, allowBrowserFallback: true });
-    check('repli explicite : piper en panne + demande → voix navigateur, aucun blob',
+    check('repli navigateur explicite : piper + espeak KO + demande → voix navigateur, aucun blob',
         fb && fb.provider === 'browser' && fb.browser === true && !fb.blob &&
         fb.duration > 0 && typeof fb.fallback === 'string' && fb.fallback.length > 0,
         fb && fb.provider + '/' + fb.duration);
@@ -3358,8 +3399,8 @@ function pagePlanRaw() {
 
     check('voix : prepare stocke la cause du repli sur la scène (ttsFallback)',
         /sc\.ttsFallback = res\.fallback \|\| null/.test(faSrc23));
-    check('voix : succès piper remet ttsFallback à null (pas de cause périmée)',
-        /sc\.ttsFallback = null/.test(faSrc23));
+    check('voix : succès piper sans secours remet ttsFallback à null (pas de cause périmée)',
+        /sc\.ttsFallback = res\.fallback \|\| null/.test(faSrc23));
     check('voix : exportPlan recopie ttsFallback sur les deux branches de piste',
         (fpSrc23.match(/ttsFallback: sc\.ttsFallback \|\| null/g) || []).length >= 2);
     check('images : timeout 90 s (chaîne CORS + dépôt média + repli sans CORS)',

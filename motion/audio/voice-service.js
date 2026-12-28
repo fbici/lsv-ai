@@ -283,6 +283,53 @@
         }
     };
 
+    /* ── Voix de secours HORS LIGNE : espeak-ng (WebAssembly) ────────────
+       Quand Piper échoue, l'export ne doit pas rester muet : espeak-ng
+       produit un vrai WAV (blob, mesurable, exportable). Chargé à la
+       demande depuis jsDelivr (épinglé en 1.0.2, autorisé par la CSP).
+       Qualité robotique : c'est un secours, toujours signalé à l'utilisateur
+       (track.ttsFallback + journal). Aucune clé, aucun envoi de texte. */
+    const ESPEAK_URL = 'https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/espeak-ng.js';
+    let espeakModulePromise = null;
+    function loadEspeak() {
+        if (!espeakModulePromise) {
+            espeakModulePromise = import(ESPEAK_URL).then(
+                (m) => {
+                    if (!m || typeof m.default !== 'function') throw new Error('module espeak-ng invalide');
+                    return m.default;
+                },
+                (e) => { espeakModulePromise = null; throw e; });
+        }
+        return espeakModulePromise;
+    }
+    providers.espeak = {
+        label: 'Voix de secours hors ligne (espeak-ng, WebAssembly)',
+        available() {
+            const ok = typeof window.WebAssembly === 'object' && typeof fetch === 'function';
+            return {
+                ok: ok,
+                provider: 'espeak',
+                voices: VOICES,
+                message: ok ? '' : 'Voix de secours indisponible : WebAssembly absent.'
+            };
+        },
+        async generate(opts) {
+            const factory = await withTimeout(loadEspeak(), VOICE_INIT_TIMEOUT_MS,
+                'Le chargement de la voix de secours a dépassé le délai');
+            const voiceId = resolveVoice(opts && opts.voice);
+            const v = VOICES.find(x => x.voiceId === voiceId);
+            const lang = v && v.gender === 'male' ? 'fr+m3' : 'fr+f3';
+            /* Une instance par segment : système de fichiers en mémoire propre. */
+            const inst = await factory({
+                print() {}, printErr() {},
+                arguments: ['-v', lang, '-w', '/out.wav', String(opts.text)]
+            });
+            const data = inst.FS.readFile('/out.wav');
+            if (!data || data.length < 44) throw new Error('espeak-ng n\'a produit aucun audio.');
+            return { blob: new Blob([data], { type: 'audio/wav' }), words: null };
+        }
+    };
+
     /* ── Repli : voix du navigateur (Web Speech API) ───────────────────────
        Pas de blob (la synthèse est « live ») : la durée est ESTIMÉE au
        texte — jamais présentée comme mesurée. Lecture via speak(). */
@@ -346,6 +393,31 @@
             res = await withTimeout(impl.generate(Object.assign({}, opts, { text: text })),
                 VOICE_TIMEOUT_MS, 'La synthèse vocale a dépassé le délai');
         } catch (e) {
+            /* v3.34.9 : Piper en panne → voix de secours hors ligne (espeak-ng)
+               AVANT toute voix navigateur : elle produit un blob, donc l'export
+               garde une piste sonore. Signalée (fallback) pour l'utilisateur. */
+            const esp = providers.espeak;
+            if (current !== 'espeak' && esp && esp.available().ok) {
+                try {
+                    const alt = await withTimeout(esp.generate(Object.assign({}, opts, { text: text })),
+                        VOICE_TIMEOUT_MS, 'La voix de secours a dépassé le délai');
+                    if (alt && alt.blob) {
+                        const dur = await measureDuration(alt.blob);
+                        console.warn('[Motion] Voix : secours espeak-ng utilisé', e);
+                        return {
+                            blob: alt.blob,
+                            duration: dur,
+                            words: null,
+                            provider: 'espeak',
+                            browser: false,
+                            fallback: 'Piper indisponible (' + String((e && e.message) || e).slice(0, 110) +
+                                ') — voix de secours espeak-ng hors ligne utilisée'
+                        };
+                    }
+                } catch (e2) {
+                    console.warn('[Motion] Voix : secours espeak-ng échoué', e2);
+                }
+            }
             /* v3.34.8 : PLUS de repli automatique vers la voix du navigateur.
                Elle était prise par défaut dès qu'une synthèse Piper échouait,
                sans que l'utilisateur le demande. L'erreur réelle remonte
