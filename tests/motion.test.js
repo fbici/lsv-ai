@@ -1658,6 +1658,40 @@ function pagePlanRaw() {
     check('mixer : disconnectExport sans effet sous jsdom',
         (M.AudioMixer.disconnectExport(), true));
 
+    /* v3.34.9 : un nœud par élément. Régénération = nouvel <audio> : il doit
+       être branché (sinon export silencieux) et l'ancien retiré du graphe. */
+    {
+        const made = [];
+        function FakeCtx() { this.state = 'running'; this.destination = {}; }
+        FakeCtx.prototype.createMediaElementSource = function (el) {
+            const n = { el: el, disconnected: false, connect() {}, disconnect() { this.disconnected = true; } };
+            made.push(n);
+            return n;
+        };
+        FakeCtx.prototype.createGain = function () {
+            return { gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} };
+        };
+        const saved = { AC: w.AudioContext, ctx: M.AudioMixer.ctx, sup: M.AudioMixer._supported, dest: M.AudioMixer._dest };
+        w.AudioContext = FakeCtx;
+        M.AudioMixer.ctx = null; M.AudioMixer._supported = null; M.AudioMixer._dest = null;
+        M.AudioMixer._nodes.clear();
+        const elA = { tagName: 'AUDIO' }, elB = { tagName: 'AUDIO' };
+        const gA = M.AudioMixer.attach(elA, 'mx_t1');
+        const gA2 = M.AudioMixer.attach(elA, 'mx_t1');
+        check('mixer : même élément → nœud réutilisé (une seule source)',
+            gA && gA === gA2 && made.length === 1, made.length);
+        const gB = M.AudioMixer.attach(elB, 'mx_t1');
+        check('mixer : nouvel élément pour la même piste → nouvelle source branchée',
+            !!gB && gB !== gA && made.length === 2 && made[1].el === elB);
+        check('mixer : ancien nœud retiré du graphe', made[0].disconnected === true);
+        M.AudioMixer.detachAll();
+        w.AudioContext = saved.AC; M.AudioMixer.ctx = saved.ctx;
+        M.AudioMixer._supported = saved.sup; M.AudioMixer._dest = saved.dest;
+    }
+    const exSrc32 = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
+    check('export : élément recréé quand le BLOB change (régénération, même clé)',
+        /entry\.blob !== blob/.test(exSrc32) && /AudioMixer\.detach\(track\.id\)/.test(exSrc32));
+
     /* ── Intégration : index.html + modules ── */
     const html6 = fs.readFileSync(MOTION_HTML, 'utf8');
     check('index : bouton « Exporter la vidéo » présent', /id="mo-export-video"/.test(html6));

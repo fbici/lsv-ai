@@ -822,9 +822,12 @@
                 const blob = M.AudioCache.get(track.blobKey);
                 if (!blob) continue;
                 let entry = this._els.get(track.id);
-                if (!entry || entry.blobKey !== track.blobKey) {
+                /* v3.34.9 : recréation dès que le BLOB change (une régénération
+                   garde la même clé : sinon l'export rejouait l'ancien audio). */
+                if (!entry || entry.blob !== blob) {
                     if (entry) {
                         try { entry.el.pause(); } catch (e) { /* rien */ }
+                        if (M.AudioMixer.detach) M.AudioMixer.detach(track.id);
                         if (entry.url && typeof URL !== 'undefined' &&
                             typeof URL.revokeObjectURL === 'function') {
                             try { URL.revokeObjectURL(entry.url); } catch (e) { /* rien */ }
@@ -840,7 +843,7 @@
                         try { URL.revokeObjectURL(url); } catch (e2) { /* rien */ }
                         continue;
                     }
-                    entry = { el: el, url: url, blobKey: track.blobKey };
+                    entry = { el: el, url: url, blobKey: track.blobKey, blob: blob };
                     this._els.set(track.id, entry);
                 }
                 if (M.AudioMixer.attach(entry.el, track.id)) out.push({ track: track, el: entry.el });
