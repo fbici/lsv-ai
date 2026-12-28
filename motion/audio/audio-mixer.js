@@ -179,7 +179,13 @@
         /* Branchement idempotent d'un <audio> sur un GainNode. */
         attach(el, trackId) {
             if (!el || el.tagName !== 'AUDIO') return null;
-            if (this._nodes.has(trackId)) return this._nodes.get(trackId).gain;
+            /* v3.34.9 : un nœud est lié à UN élément. Si la piste pointe
+               désormais sur un autre <audio> (régénération), l'ancien nœud
+               est retiré ; sans cela le nouvel élément restait hors graphe
+               et le flux d'export était silencieux. */
+            const prev = this._nodes.get(trackId);
+            if (prev && prev.el === el) return prev.gain;
+            if (prev) this.detach(trackId);
             const ctx = this.context();
             if (!ctx) return null;
             let src, gain;
@@ -190,8 +196,17 @@
             src.connect(gain);
             try { gain.connect(ctx.destination); } catch (e) {}
             if (this._dest) { try { gain.connect(this._dest); } catch (e) {} }
-            this._nodes.set(trackId, { src: src, gain: gain });
+            this._nodes.set(trackId, { el: el, src: src, gain: gain });
             return gain;
+        },
+
+        /* Retire la piste du graphe (élément remplacé ou supprimé). */
+        detach(trackId) {
+            const node = this._nodes.get(trackId);
+            if (!node) return;
+            try { node.src.disconnect(); } catch (e) { /* déjà retiré */ }
+            try { node.gain.disconnect(); } catch (e) { /* déjà retiré */ }
+            this._nodes.delete(trackId);
         },
 
         /* Bus d'export (Sprint 6) : les mêmes gains que l'aperçu, en plus
