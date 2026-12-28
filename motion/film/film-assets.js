@@ -244,8 +244,9 @@
                     const res = await M.VoiceService.generate({ text: text, voice: voice });
                     if (res && res.blob) {
                         sc.blobKey = 'film_aud_' + (i + 1);
-                        sc.tts = (res.provider === 'browser' || res.browser) ? 'browser' : 'piper';
-                        sc.ttsFallback = null;
+                        sc.tts = (res.provider === 'browser' || res.browser) ? 'browser'
+                            : (res.provider === 'espeak' ? 'espeak' : 'piper');
+                        sc.ttsFallback = res.fallback || null;
                         if (M.AudioCache && typeof M.AudioCache.set === 'function') {
                             M.AudioCache.set(sc.blobKey, res.blob);
                             if (typeof M.AudioCache.save === 'function') {

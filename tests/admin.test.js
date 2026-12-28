@@ -119,7 +119,7 @@ function makeFakeSupabase() {
 function prepare(html, fake, config) {
     let h = html
         .replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, '')
-        .replace(/<script src="https:\/\/cdn\.jsdelivr\.net[^"]*"><\/script>/,
+        .replace(/<script src="https:\/\/cdn\.jsdelivr\.net[^"]*"[^>]*><\/script>/,
             '<script>window.supabase = (' + fake.toString() + ')();</script>')
         .replace('<script src="../shared/config.js"></script>',
             '<script>window.LSV_CONFIG = ' + JSON.stringify(config) + ';</script>')
@@ -260,7 +260,7 @@ async function login(dom, email, password) {
     function inject(html, config) {
         return html
             .replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, '')
-            .replace(/<script src="https:\/\/cdn\.jsdelivr\.net[^"]*"><\/script>/,
+            .replace(/<script src="https:\/\/cdn\.jsdelivr\.net[^"]*"[^>]*><\/script>/,
                 '<script>window.__rlsEnabled=true;window.__GOOD_EMAIL="' + GOOD_EMAIL + '";window.__GOOD_PASSWORD="' + GOOD_PASSWORD +
                 '";window.__USER_EMAIL="' + OTHER_EMAIL + '";window.__CONFIRM_EMAIL="' + CONFIRM_EMAIL +
                 '";window.__WHITELIST=' + JSON.stringify(WHITELIST) +

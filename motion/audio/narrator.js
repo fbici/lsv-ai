@@ -89,8 +89,14 @@
                 track.blobKey = track.id;
                 M.AudioCache.set(track.blobKey, res.blob);
                 await M.AudioCache.save(track.blobKey, res.blob);
-                track.tts = null;
-                track.ttsFallback = null;
+                /* Secours hors ligne (espeak-ng) : fichier réel, donc exporté,
+                   mais SIGNALÉ (tts + cause) — jamais silencieux. */
+                track.tts = res.provider === 'espeak' ? 'espeak' : null;
+                track.ttsFallback = res.fallback || null;
+                if (res.fallback && M.App && typeof M.App.log === 'function') {
+                    M.App.log('Voix off : secours espeak-ng (fichier exporté) — ' +
+                        String(res.fallback).slice(0, 90));
+                }
             }
             track.duration = res.duration;
             track.status = 'ready';

@@ -310,7 +310,7 @@ const _TtsSession = class _TtsSession {
     if (ort.env) {
       if ("allowLocalModels" in ort.env) ort.env.allowLocalModels = false;
       if (ort.env.wasm) {
-        ort.env.wasm.numThreads = navigator.hardwareConcurrency;
+        ort.env.wasm.numThreads = 1; /* v3.34.9 : sans isolation cross-origin, ORT ignore les threads ; 1 évite toute ambiguïté */
         ort.env.wasm.wasmPaths = __privateGet(this, _wasmPaths).onnxWasm;
       }
     }
