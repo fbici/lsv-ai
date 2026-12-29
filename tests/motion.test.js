@@ -1689,6 +1689,12 @@ function pagePlanRaw() {
         M.AudioMixer._supported = saved.sup; M.AudioMixer._dest = saved.dest;
     }
     const exSrc32 = fs.readFileSync(path.join(MOTION_DIR, 'render', 'exporter.js'), 'utf8');
+    const piperSrc34_10 = fs.readFileSync(path.join(MOTION_DIR, 'vendor', 'piper', 'piper-tts-web.js'), 'utf8');
+    const motionHtml34_10 = fs.readFileSync(path.join(MOTION_DIR, 'index.html'), 'utf8');
+    check('piper : miroir public lu en premier, Hugging Face en repli',
+        /for \(const base of \[MODEL_MIRROR, HF_BASE\]\)/.test(piperSrc34_10));
+    check('piper : CSP motion autorise le miroir r2.dev',
+        /connect-src[^"]*https:\/\/\*\.r2\.dev/.test(motionHtml34_10));
     check('export : élément recréé quand le BLOB change (régénération, même clé)',
         /entry\.blob !== blob/.test(exSrc32) && /AudioMixer\.detach\(track\.id\)/.test(exSrc32));
 
