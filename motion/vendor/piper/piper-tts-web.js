@@ -11,6 +11,12 @@ var __privateSet = (obj, member, value, setter) => (__accessCheck(obj, member, "
 var __privateMethod = (obj, member, method) => (__accessCheck(obj, member, "access private method"), method);
 var _createPiperPhonemize, _modelConfig, _ort, _ortSession, _progressCallback, _wasmPaths, _logger, _TtsSession_instances, predictChunk_fn;
 const HF_BASE = "https://huggingface.co/diffusionstudio/piper-voices/resolve/main";
+/* v3.34.10 : miroir public (Cloudflare R2, même arborescence que HF) lu en
+   premier ; Hugging Face reste le repli si le miroir est indisponible. */
+const MODEL_MIRROR = "https://pub-f52c129afa7f46e3a70ad97c74a2e5ce.r2.dev";
+function isModelUrl(url) {
+  return url.indexOf(HF_BASE) === 0 || url.indexOf(MODEL_MIRROR) === 0;
+}
 /* LSV v3.34.8 : ONNX Runtime servi par jsdelivr (paquet npm complet,
    mêmes fichiers .wasm que le bundle importé) — cdnjs ne garantit pas la
    présence des binaires WebAssembly. */
@@ -144,7 +150,7 @@ const PATH_MAP = {
   "it_IT-paola-medium": "it/it_IT/paola/medium/it_IT-paola-medium.onnx"
 };
 async function writeBlob(url, blob) {
-  if (!url.match("https://huggingface.co")) return;
+  if (!isModelUrl(url)) return;
   try {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle("piper", {
@@ -171,7 +177,7 @@ async function removeBlob(url) {
   }
 }
 async function readBlob(url) {
-  if (!url.match("https://huggingface.co")) return;
+  if (!isModelUrl(url)) return;
   try {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle("piper", {
@@ -315,10 +321,10 @@ const _TtsSession = class _TtsSession {
       }
     }
     const path = PATH_MAP[this.voiceId];
-    const modelConfigBlob = await getBlob(`${HF_BASE}/${path}.json`);
+    const modelConfigBlob = await fetchModelFile(`${path}.json`);
     __privateSet(this, _modelConfig, JSON.parse(await modelConfigBlob.text()));
-    const modelBlob = await getBlob(
-      `${HF_BASE}/${path}`,
+    const modelBlob = await fetchModelFile(
+      path,
       __privateGet(this, _progressCallback)
     );
     __privateSet(this, _ortSession, await ort.InferenceSession.create(
@@ -470,6 +476,19 @@ async function predict(config, callback) {
     progress: callback
   });
   return session.predict(config.text);
+}
+/* Miroir d'abord, Hugging Face ensuite (v3.34.10). */
+async function fetchModelFile(path, callback) {
+  let lastErr = null;
+  for (const base of [MODEL_MIRROR, HF_BASE]) {
+    try {
+      return await getBlob(`${base}/${path}`, callback);
+    } catch (e) {
+      lastErr = e;
+      console.warn("[Piper] source indisponible, essai suivant :", base, e);
+    }
+  }
+  throw lastErr;
 }
 async function getBlob(url, callback) {
   let blob = await readBlob(url);
