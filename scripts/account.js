@@ -440,6 +440,7 @@ const AccountView = {
         this.$('account-open').addEventListener('click', () => this.open());
         this.$('account-cancel').addEventListener('click', () => this.close());
         this.$('account-mode').addEventListener('click', () => this.setMode(this.mode === 'login' ? 'signup' : 'login'));
+        document.querySelectorAll('[data-auth-mode]').forEach(b => b.addEventListener('click', () => this.setMode(b.getAttribute('data-auth-mode'))));
         this.$('account-submit').addEventListener('click', () => this.submit());
         ['account-name', 'account-email', 'account-password'].forEach(id => {
             const el = this.$(id);
@@ -561,7 +562,11 @@ const AccountView = {
         this.$('account-password').setAttribute('placeholder', signup ? '6 caractères minimum' : 'mot de passe');
         const set = (id, txt) => { const el = this.$(id); if (el) el.textContent = txt; };
         set('auth-heading', signup ? 'Créer un compte' : 'Se connecter');
-        set('account-badge', signup ? 'Inscription' : 'Connexion');
+        document.querySelectorAll('[data-auth-mode]').forEach(b => {
+            const on = b.getAttribute('data-auth-mode') === this.mode;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
         set('account-sub', signup
             ? 'Ton nom complet, ton e-mail et un mot de passe : ton compte gratuit est créé en une seconde.'
             : 'Connecte-toi pour créer des images, vidéos et chat. Ton compte retrouve tes projets sur tous tes appareils.');
