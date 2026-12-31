@@ -15,6 +15,13 @@
             return a && a.access_token ? String(a.access_token) : '';
         } catch (e) { return ''; }
     }
+    /* Jeton à jour (renouvelé si proche de l'expiration) — v3.34.10. */
+    async function sessionReady() {
+        if (M.Session && typeof M.Session.token === 'function') {
+            return M.Session.token();
+        }
+        return sessionToken();
+    }
 
     function config() {
         return window.LSV_CONFIG || {};
@@ -82,23 +89,30 @@
         if (!/^https:/i.test(s)) return '';
         if (proxyCache.has(s)) return proxyCache.get(s) || '';
         const base = String(config().LSV_GATEWAY_URL || '').replace(/\/+$/, '');
-        const token = sessionToken();
         if (!base) { logProxyFailure('passerelle non configurée'); return ''; }
+        let token = await sessionReady();
         if (!token) { logProxyFailure('connexion requise'); return ''; }
-        const headers = { Authorization: 'Bearer ' + token };
+        const extra = {};
         try {
             const anon = config().SUPABASE_ANON_KEY || '';
-            if (anon) headers.apikey = anon;
+            if (anon) extra.apikey = anon;
             if (window.LSVAnalytics && typeof window.LSVAnalytics.visitorId === 'function') {
                 const v = window.LSVAnalytics.visitorId();
-                if (v) headers['x-lsv-visitor'] = String(v).slice(0, 40);
+                if (v) extra['x-lsv-visitor'] = String(v).slice(0, 40);
             }
         } catch (e) { /* en-têtes d'accompagnement facultatifs */ }
+        const get = (tok) => fetch(base + '/v1/media?u=' + encodeURIComponent(s), {
+            method: 'GET',
+            headers: Object.assign({ Authorization: 'Bearer ' + tok }, extra)
+        });
         try {
-            const res = await fetch(base + '/v1/media?u=' + encodeURIComponent(s), {
-                method: 'GET',
-                headers: headers
-            });
+            let res = await get(token);
+            /* v3.34.10 : 401 = jeton refusé (expiré côté serveur) → on le
+               renouvelle et on réessaie UNE fois avant de renoncer. */
+            if (res && res.status === 401) {
+                const fresh = await M.Session.refresh();
+                if (fresh) { token = fresh; res = await get(fresh); }
+            }
             if (!res || !res.ok) {
                 const st = res ? Number(res.status) || 0 : 0;
                 let why = 'HTTP ' + st;
@@ -123,7 +137,7 @@
 
     /* Génère l'image de fond d'une scène. Retourne '' si échec (repli décor). */
     async function generateSceneImage(scene, direction) {
-        const token = sessionToken();
+        const token = await sessionReady();
         if (!token) throw new Error('Connexion requise : connecte-toi pour générer des images.');
         const prompt = promptOf(scene);
         if (!prompt) return '';

@@ -1695,6 +1695,27 @@ function pagePlanRaw() {
         /for \(const base of \[MODEL_MIRROR, HF_BASE\]\)/.test(piperSrc34_10));
     check('piper : CSP motion autorise le miroir r2.dev',
         /connect-src[^"]*https:\/\/\*\.r2\.dev/.test(motionHtml34_10));
+    /* v3.34.10 : jeton à jour pour la passerelle (401 = session expirée). */
+    const sessSrc34_10 = fs.readFileSync(path.join(MOTION_DIR, 'core', 'session.js'), 'utf8');
+    const imgSrc34_10 = fs.readFileSync(path.join(MOTION_DIR, 'core', 'image-service.js'), 'utf8');
+    const idxSrc34_10 = fs.readFileSync(path.join(MOTION_DIR, 'index.html'), 'utf8');
+    check('session : module chargé avant director.js',
+        idxSrc34_10.indexOf('./core/session.js') !== -1 &&
+        idxSrc34_10.indexOf('./core/session.js') < idxSrc34_10.indexOf('./core/director.js'));
+    check('session : renouvellement via refresh_token avant expiration (marge 60 s)',
+        /grant_type=refresh_token/.test(sessSrc34_10) && /expires_at - now > MARGIN_S/.test(sessSrc34_10));
+    check('session : écrit dans la clé lsv4_account sans effacer les autres champs',
+        /Object\.assign\(\{\}, a, \{/.test(sessSrc34_10) && /lsv4_account/.test(sessSrc34_10));
+    check('images : jeton à jour avant la requête média',
+        /let token = await sessionReady\(\)/.test(imgSrc34_10));
+    check('images : 401 → renouvellement puis UN nouvel essai',
+        /res\.status === 401/.test(imgSrc34_10) && /M\.Session\.refresh\(\)/.test(imgSrc34_10) &&
+        /res = await get\(fresh\)/.test(imgSrc34_10));
+    const vsSrc34_10 = fs.readFileSync(path.join(MOTION_DIR, 'audio', 'voice-service.js'), 'utf8');
+    check('piper : une seule création de session par voix (pas de téléchargement en double)',
+        /pendingSessions\.get\(voiceId\)/.test(vsSrc34_10));
+    check('piper : délai global couvre chargement + synthèse',
+        /VOICE_INIT_TIMEOUT_MS \+ VOICE_TIMEOUT_MS, 'La synthèse vocale/.test(fs.readFileSync(path.join(MOTION_DIR, 'audio', 'voice-service.js'), 'utf8')));
     check('export : élément recréé quand le BLOB change (régénération, même clé)',
         /entry\.blob !== blob/.test(exSrc32) && /AudioMixer\.detach\(track\.id\)/.test(exSrc32));
 

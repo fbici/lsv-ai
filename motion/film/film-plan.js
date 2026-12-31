@@ -336,7 +336,8 @@
     /* Génération du plan de film (réseau réel requis : compte connecté +
        passerelle). Lève une Error au message français. */
     async function generate(subject, opts) {
-        const token = sessionToken();
+        const token = (M.Session && typeof M.Session.token === 'function')
+            ? await M.Session.token() : sessionToken();
         if (!token) throw new Error('Connexion requise : connecte-toi pour générer la vidéo.');
         const text = String(subject || '').trim();
         if (text.length < 8) {
