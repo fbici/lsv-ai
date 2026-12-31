@@ -334,7 +334,8 @@
        console puis RELANCÉE une fois — un échantillon raté en rate souvent
        un second ; troncature (finish=length) → plus de marge. */
     async function generate(idea, direction) {
-        const token = sessionToken();
+        const token = (M.Session && typeof M.Session.token === 'function')
+            ? await M.Session.token() : sessionToken();
         if (!token) throw new Error('Connexion requise : connecte-toi pour générer un plan.');
         const text = String(idea || '').trim();
         if (text.length < 8) throw new Error('Décris ton idée en quelques mots (8 caractères minimum).');

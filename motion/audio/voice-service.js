@@ -218,6 +218,10 @@
     const providers = {};
     let current = 'piper';
     const sessions = new Map();   /* voiceId → TtsSession Piper (réutilisée) */
+    /* v3.34.10 : création en cours par voix. Sans cela, chaque scène relançait
+       le téléchargement complet du modèle (60 Mo) pendant que la précédente
+       n'était pas finie. */
+    const pendingSessions = new Map();
 
     /* Détail court de la cause d'un échec, recopié dans le message levé —
        c'est lui qui atterrit dans track.ttsFallback (UI/journal : l'utilisateur
@@ -258,18 +262,30 @@
             const voiceId = resolveVoice(opts && opts.voice);
             let session = sessions.get(voiceId);
             if (!session) {
-                try {
-                    session = await withTimeout(mod.TtsSession.create({
+                let creating = pendingSessions.get(voiceId);
+                if (!creating) {
+                    creating = mod.TtsSession.create({
                         voiceId: voiceId,
                         progress: opts && opts.progress,
                         logger: opts && opts.logger
-                    }), VOICE_INIT_TIMEOUT_MS, 'Le chargement de la voix Piper a dépassé le délai');
+                    }).then(s2 => {
+                        sessions.set(voiceId, s2);
+                        pendingSessions.delete(voiceId);
+                        return s2;
+                    }, e2 => {
+                        pendingSessions.delete(voiceId);
+                        throw e2;
+                    });
+                    pendingSessions.set(voiceId, creating);
+                }
+                try {
+                    session = await withTimeout(creating, VOICE_INIT_TIMEOUT_MS,
+                        'Le chargement de la voix Piper a dépassé le délai');
                 } catch (e) {
                     console.warn('[Motion] Piper : initialisation impossible', e);
                     throw new Error('Initialisation de la voix impossible ' +
                         '(modèle ou réseau)' + causeOf(e) + '. Réessaie plus tard.');
                 }
-                sessions.set(voiceId, session);
             }
             try {
                 const blob = await withTimeout(session.predict(String(opts.text)),
@@ -390,8 +406,11 @@
         if (!impl) throw new Error('Fournisseur vocal inconnu : ' + current);
         let res;
         try {
+            /* v3.34.10 : le délai global couvre le chargement (180 s) PUIS la
+               synthèse (120 s) — avant, 120 s coupaient Piper pendant son
+               téléchargement. */
             res = await withTimeout(impl.generate(Object.assign({}, opts, { text: text })),
-                VOICE_TIMEOUT_MS, 'La synthèse vocale a dépassé le délai');
+                VOICE_INIT_TIMEOUT_MS + VOICE_TIMEOUT_MS, 'La synthèse vocale a dépassé le délai');
         } catch (e) {
             /* v3.34.9 : Piper en panne → voix de secours hors ligne (espeak-ng)
                AVANT toute voix navigateur : elle produit un blob, donc l'export
@@ -400,7 +419,7 @@
             if (current !== 'espeak' && esp && esp.available().ok) {
                 try {
                     const alt = await withTimeout(esp.generate(Object.assign({}, opts, { text: text })),
-                        VOICE_TIMEOUT_MS, 'La voix de secours a dépassé le délai');
+                        VOICE_INIT_TIMEOUT_MS + VOICE_TIMEOUT_MS, 'La voix de secours a dépassé le délai');
                     if (alt && alt.blob) {
                         const dur = await measureDuration(alt.blob);
                         console.warn('[Motion] Voix : secours espeak-ng utilisé', e);
