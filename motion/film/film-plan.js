@@ -323,6 +323,19 @@
         };
     }
 
+
+    /* v3.34.11 : un seul nouvel essai après 6 s si le fournisseur répond
+       500/502/503 (indisponibilité brève du modèle). Les autres statuts
+       ne sont pas rejoués. Le quota est remboursé côté passerelle. */
+    const RETRY_STATUS_34_11 = [500, 502, 503];
+    async function fetchWithRetry(doFetch) {
+        let res = await doFetch();
+        if (res && RETRY_STATUS_34_11.indexOf(res.status) !== -1) {
+            await new Promise(r => setTimeout(r, 6000));
+            res = await doFetch();
+        }
+        return res;
+    }
     function sessionToken() {
         if (M.Director && typeof M.Director.sessionToken === 'function') {
             return M.Director.sessionToken();
@@ -350,7 +363,7 @@
         const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
         if (cfg.SUPABASE_ANON_KEY) headers.apikey = cfg.SUPABASE_ANON_KEY;
 
-        const res = await fetch(base + '/v1/motion', {
+        const res = await fetchWithRetry(() => fetch(base + '/v1/motion', {
             method: 'POST',
             headers: headers,
             body: JSON.stringify({
@@ -365,7 +378,7 @@
                 max_tokens: 6000,
                 response_format: { type: 'json_object' }
             })
-        });
+        }));
         if (!res.ok) {
             let body = '';
             try { body = await res.text(); } catch (e) { /* corps absent */ }
