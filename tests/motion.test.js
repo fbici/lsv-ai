@@ -1711,6 +1711,17 @@ function pagePlanRaw() {
     check('images : 401 → renouvellement puis UN nouvel essai',
         /res\.status === 401/.test(imgSrc34_10) && /M\.Session\.refresh\(\)/.test(imgSrc34_10) &&
         /res = await get\(fresh\)/.test(imgSrc34_10));
+    /* v3.34.11 : nouvel essai unique sur 500/502/503 pour le plan. */
+    const dirSrc34_11 = fs.readFileSync(path.join(MOTION_DIR, 'core', 'director.js'), 'utf8');
+    const fpSrc34_11 = fs.readFileSync(path.join(MOTION_DIR, 'film', 'film-plan.js'), 'utf8');
+    check('plan : nouvel essai sur 500/502/503 (director + film-plan)',
+        /RETRY_STATUS_34_11 = \[500, 502, 503\]/.test(dirSrc34_11) &&
+        /fetchWithRetry\(\(\) => fetch\(base \+ '\/v1\/chat\/completions'/.test(dirSrc34_11) &&
+        /RETRY_STATUS_34_11 = \[500, 502, 503\]/.test(fpSrc34_11) &&
+        /fetchWithRetry\(\(\) => fetch\(base \+ '\/v1\/motion'/.test(fpSrc34_11));
+    check('plan : un seul nouvel essai (pas de boucle)',
+        /await doFetch\(\);\s*if \(res && RETRY_STATUS_34_11/.test(dirSrc34_11) &&
+        !/while \(/.test(dirSrc34_11.slice(dirSrc34_11.indexOf('fetchWithRetry(doFetch)'), dirSrc34_11.indexOf('fetchWithRetry(doFetch)') + 400)));
     const vsSrc34_10 = fs.readFileSync(path.join(MOTION_DIR, 'audio', 'voice-service.js'), 'utf8');
     check('piper : une seule création de session par voix (pas de téléchargement en double)',
         /pendingSessions\.get\(voiceId\)/.test(vsSrc34_10));
